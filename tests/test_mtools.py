@@ -46,7 +46,7 @@ def test_mspire_cache_keeps_the_prompt_used_to_generate_hash() -> None:
 
 def test_mspire_prompt_supports_english() -> None:
     async def fake_fetch(_fsc):
-        return "a topic", "a summary"
+        return "a topic", "a summary. " * 100 + "Final sentence."
 
     async def scenario() -> None:
         old_fetch = mspire.fetch_ms_meta
@@ -57,6 +57,7 @@ def test_mspire_prompt_supports_english() -> None:
             prompt = await mspire.make_inspire(fsc)
             assert "a topic" in prompt.en
             assert "a summary" in prompt.en
+            assert "Final sentence." in prompt.en
         finally:
             mspire.fetch_ms_meta = old_fetch
 
@@ -75,6 +76,10 @@ def test_mspire_precise_page_bypasses_search_and_closes_client(monkeypatch) -> N
         @property
         async def summary(self):
             return "Summary"
+
+        @property
+        async def sections(self):
+            return [SimpleNamespace(title="History", text="Details.", sections=[])]
 
     class FakeWikipedia:
         def __init__(self, **_kwargs):
@@ -102,7 +107,7 @@ def test_mspire_precise_page_bypasses_search_and_closes_client(monkeypatch) -> N
         fsc.maica_settings.temp.mspire.title = ["search term"]
         title, summary = await mspire.fetch_ms_meta(fsc)
 
-        assert (title, summary) == ("search term", "Summary")
+        assert (title, summary) == ("search term", "Summary\nDetails.")
         assert clients[0].search_calls == []
         assert clients[0].page_calls == ["search term"]
         assert clients[0].closed

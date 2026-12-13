@@ -12,6 +12,7 @@ from random import choice, sample, uniform
 from zhconv import convert
 from wikipediaapi import AsyncWikipedia, Namespace
 from maica.maica_utils import *
+from maica.maica_utils.article_scraping import scrape_article
 from .censor import *
 
 # We need an explicit lifecycle hook for the persistent async client.
@@ -78,7 +79,10 @@ async def _fetch_ms_meta(
         page = wiki_cursor.page(title)
         if not await page.exists():
             raise MaicaInternetWarning(f"Wikipedia page does not exist: {title}")
-        return await page.summary
+        # Both properties share the same cached extracts response.
+        summary = await page.summary
+        sections = await page.sections
+        return scrape_article(summary, sections, target_lang)
     
     async def get_category(title: str, use_search=False):
         await fsc.messenger(
@@ -200,7 +204,6 @@ async def _fetch_ms_meta(
             raise MaicaInternetWarning('MSpire got empty summary')
         
         title = convert(title, 'zh-cn')
-        summary = convert(summary, 'zh-cn')
 
         tolerance = int(G.A.CENSOR_MSPIRE or 0)
         if tolerance:
@@ -237,8 +240,6 @@ _Bt = BilingualText
 
 async def make_inspire(fsc: FullSocketsContainer):
     title, summary = await fetch_ms_meta(fsc)
-
-    summary = ellipsis_large_str(summary)
 
     prompt = _Bt(
 f"""\
