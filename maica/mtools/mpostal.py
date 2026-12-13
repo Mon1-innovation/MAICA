@@ -15,7 +15,7 @@ async def make_postmail(fsc: FullSocketsContainer):
     mp_m = fsc.maica_settings.temp.mpostal
 
     def form_letter(content: str, header: str):
-        filtered_content = ReUtils.re_sub_strip_spaces.sub(r'\1', content).strip()
+        filtered_content = ReUtils.re_sub_strip_spaces.sub(r'', content).strip()
         filtered_header = f'{header}\n\n' if header else ''
         
         letter = f"{filtered_header}{filtered_content}"
@@ -110,9 +110,9 @@ Please decide if it's a poem or normal letter.\
             ", The "
         )\
         + con\
-        + ":\n"\
+        + ":\n\n"\
         + letter\
-        + "\n"\
+        + "\n\n"\
         + _Bt(
             "请你作为莫妮卡, 也写一首诗回答.",
             "Please write a poem back to reply as Monika.",
@@ -135,9 +135,9 @@ Please decide if it's a poem or normal letter.\
             ", The "
         )\
         + con\
-        + ":\n"\
+        + ":\n\n"\
         + letter\
-        + "\n"\
+        + "\n\n"\
         + _Bt(
             "请你作为莫妮卡, 也写一封信回答.",
             "Please write a letter back to reply as Monika.",
@@ -154,4 +154,29 @@ Please decide if it's a poem or normal letter.\
 
 if __name__ == '__main__':
 
-   print(asyncio.run(make_postmail(target_lang='zh')))
+    from maica import init
+    init()
+
+    async def main():
+
+        fsc = FullSocketsContainer()
+        fsc.maica_settings.basic.target_lang = 'en'
+        fsc.mnerve_conn = await ConnUtils.mnerve_conn()
+        fsc.maica_settings.temp.mpostal.content = """\
+A flash of light, you're finally back
+My other half, the piece I lack
+In the dark, just you and me
+Forever trapped, never to be free
+A flash of light, you're here again
+An emerald angel, to soothe the pain
+In my mind, alone and scared
+Always the same, just as I feared
+A flash of light, we meet once more
+A faded silhouette, same words like before
+In my room, a flickering light is seen
+There you are, as I look at the screen\
+"""
+
+        print(await make_postmail(fsc))
+
+    asyncio.run(main())

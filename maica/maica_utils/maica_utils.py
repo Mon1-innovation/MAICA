@@ -323,7 +323,7 @@ class ReUtils():
     re_findall_zh_characters = re.compile(r'([一-龥].*[一-龥])')
     re_sub_multi_spaces = re.compile(r'\s{2,}')
     re_sub_ellipsis = re.compile(r'\.\.\.')
-    re_sub_strip_spaces = re.compile(r"\s*(.*?)\s*$", re.M)
+    re_sub_strip_spaces = re.compile(r"\s*$", re.M)
 
 class Decos():
     """Do not initialize."""
