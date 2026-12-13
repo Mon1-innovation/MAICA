@@ -150,7 +150,8 @@ Please decide if it's a poem or normal letter.\
             "Your reply should be a letter, in necessary letter format. Do not make up things you don't know, and write at least 150 words in total.",
         )
 
-    return to_str(text, target_lang)
+    # This is intended to return BT
+    return text
 
 if __name__ == '__main__':
 
