@@ -13,6 +13,7 @@ from math import ceil
 from pydantic import BaseModel, Field, TypeAdapter, create_model
 from random import sample
 from dateutil.relativedelta import relativedelta
+from .gcm import GenCorrectionModel
 from .maica_utils import *
 from .chat_session import *
 

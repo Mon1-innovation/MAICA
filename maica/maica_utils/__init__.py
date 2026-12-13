@@ -77,9 +77,9 @@ from .maica_utils import (
     RobustList,
     SafeFormatDict,
     replace_prompt_placeholders,
-    GenCorrectionModel,
     DummyClass,
 )
+from .gcm import GenCorrectionModel
 from .connection_utils import MilvusDbConnectionManager, ConnUtils, AiConnectionManager
 from .setting_utils import MaicaSettings
 from .fsc_early import AllowArb, RealtimeSocketsContainer

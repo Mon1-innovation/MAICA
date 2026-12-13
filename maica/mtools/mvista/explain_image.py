@@ -2,6 +2,7 @@ import asyncio
 
 from typing import *
 from pydantic import BaseModel, Field
+from maica.maica_utils.gcm import GenCorrectionModel
 from maica.maica_utils import *
 
 _Bt = BilingualText
