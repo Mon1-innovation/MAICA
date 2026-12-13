@@ -344,7 +344,7 @@ Do not use any tool more than once.\
                     le=1.0,
                 )
                 _default_resp = {
-                    "duplicated": False,
+                    "duplicated": True,
                     "confidence": 0.1,
                 }
 

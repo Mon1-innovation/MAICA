@@ -26,6 +26,10 @@ async def internet_search(fsc: FullSocketsContainer, query):
         conclusion: Optional[str] = Field(
             description="你总结出的内容, 应是一个单行自然句." if target_lang == 'zh' else "Your conclusion, should be a single line of nature sentence."
         )
+        _default_resp = {
+            "conclusion": None,
+        }
+
     completion_args = None
     results_list = []
 

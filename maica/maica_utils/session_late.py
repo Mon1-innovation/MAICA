@@ -169,6 +169,9 @@ class SessionPersistentLlmMixin():
                 max_length=topk,
                 description=f"0到{topk}个最相关的条目, 原样输出." if target_lang == 'zh' else f"0 ~ {topk} most relevant items, output as-is."
             )
+            _default_resp = {
+                "items": []
+            }
 
         system = MaicaSessionItem(
             "system",

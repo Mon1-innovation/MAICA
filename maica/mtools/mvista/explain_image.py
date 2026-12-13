@@ -20,6 +20,9 @@ async def query_vlm(fsc: FullSocketsContainer, query: str, img_list: list[str]):
         reply: Optional[str] = Field(
             description="你的回答, 应是一个单行自然句." if target_lang == 'zh' else "Your reply, should be a single line of nature sentence."
         )
+        _default_resp = {
+            "reply": None,
+        }
 
     system = MaicaSessionItem(
         "system",
