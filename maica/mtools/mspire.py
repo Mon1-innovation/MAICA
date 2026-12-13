@@ -305,12 +305,19 @@ async def ms_to_cache(mfc_m: MsFromCacheResult, fsc: FullSocketsContainer):
     sync_messenger(info='Stored a cache for MSpire', type=MsgType.DEBUG)
 
 if __name__ == '__main__':
+
+    from maica import init
+    init()
+
     async def main():
-        from maica import init
-        init()
 
         fsc = FullSocketsContainer()
-        fsc.maica_settings.basic.target_lang = 'en'
+        fsc.maica_settings.basic.target_lang = 'zh'
+        fsc.maica_settings.temp.mspire.type = "precise_page"
+        fsc.maica_settings.temp.mspire.title = ["東野圭吾"]
+
         print(await fetch_ms_meta(fsc))
+        print(await make_inspire(fsc))
+
 
     asyncio.run(main())
