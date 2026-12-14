@@ -36,12 +36,17 @@ MAICA LIA分支的模型:
 - MAICAv0-LIA6-72B-Instruct: https://huggingface.co/edgeinfinity/MAICAv0-LIA-72B
 
 MAICA DAA分支的模型:
-- MAICAv1-DAA4L-14B-Instruct: https://huggingface.co/edgeinfinity/MAICAv1-DAA4L-14B-Instruct
-- MAICAv1-DAA4L-14B-Instruct-GGUF: https://huggingface.co/edgeinfinity/MAICAv1-DAA4L-14B-Instruct-GGUF
 - MAICAv0-DAA1-72B-Instruct: 非公开
 - MAICAv0-DAA2-72B-Instruct: 非公开
 - MAICAv1-DAA3-235B-A22B-Instruct: 非公开
 - MAICAv1-DAA4-397B-A17B-Instruct: 非公开
+- MAICAv1-DAA4L-14B-Instruct: https://huggingface.co/edgeinfinity/MAICAv1-DAA4L-14B-Instruct
+- MAICAv1-DAA4L-14B-Instruct-GGUF: https://huggingface.co/edgeinfinity/MAICAv1-DAA4L-14B-Instruct-GGUF
+- MAICAv1-DAA4E1-397B-A17B-Instruct: 非公开
+- MAICAv1-DAA4E1-27B-Dense-Instruct: https://huggingface.co/edgeinfinity/MAICAv1-DAA4E1-27B-Dense-Instruct
+- MAICAv1-DAA4E1-27B-Dense-Instruct-GGUF: https://huggingface.co/edgeinfinity/MAICAv1-DAA4E1-27B-Dense-Instruct-GGUF
+- MAICAv1-DAA4E1-35B-A3B-Instruct: https://huggingface.co/edgeinfinity/MAICAv1-DAA4E1-35B-A3B-Instruct
+- MAICAv1-DAA4E1-35B-A3B-Instruct-GGUF: https://huggingface.co/edgeinfinity/MAICAv1-DAA4E1-35B-A3B-Instruct-GGUF
 
 MAICA-MTTS模型:
 - MTTSv0-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv0-VoiceClone
