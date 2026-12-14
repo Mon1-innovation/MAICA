@@ -95,7 +95,7 @@ class GenericModelHelper(AsyncCreator):
             chat_session_num=0,
         )
 
-    async def search(self, query: str):
+    async def search(self, query: str, topk = 5):
         vector_pool = self.csc.vector_pool
 
         res_set = await vector_pool.embed_search(
@@ -103,6 +103,7 @@ class GenericModelHelper(AsyncCreator):
             data=[query],
             user_id=-1,
             chat_session_num=0,
+            topk=topk,
             cfd_min=0,
         )
 
