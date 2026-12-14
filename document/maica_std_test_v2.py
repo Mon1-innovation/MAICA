@@ -128,7 +128,7 @@ def test_openai_api():
     #     ],
     # ]
 
-    time_start = time.time()
+    start = time.perf_counter()
     all_tokens = output_tokens = 0
     print("Results:\n")
     i = 0
@@ -166,10 +166,13 @@ def test_openai_api():
         except requests.exceptions.RequestException as e:
             print(f"\n!!! 请求失败: {str(e)}")
     
-    time_end = time.time()
+    elapsed = time.perf_counter() - start
     print(f"Tokens: {output_tokens} / {all_tokens}")
-    print(f"Time Consumed: {time_end - time_start}")
-    print(f"TPS: {output_tokens/(time_end - time_start)} / {all_tokens/(time_end - time_start)}")
+    print(f"Time Consumed: {elapsed}")
+    if elapsed > 0:
+        print(f"TPS: {output_tokens / elapsed} / {all_tokens / elapsed}")
+    else:
+        print("TPS: N/A / N/A")
 
 if __name__ == "__main__":
     test_openai_api()

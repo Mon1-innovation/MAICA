@@ -3,7 +3,7 @@ import runpy
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 import requests
@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 zsco = SimpleNamespace(**runpy.run_path(str(ROOT / "document/maica_std_test_v2_zsco.py")))
 
 
-def test_zsco_preserves_v2_requests(monkeypatch, capsys):
+@pytest.mark.parametrize("elapsed, expected_tps", [(0.0, "N/A / N/A"), (2.0, "12.0 / 66.0")])
+def test_zsco_preserves_v2_requests_and_stats(monkeypatch, capsys, elapsed, expected_tps):
     models = Mock()
     models.json.return_value = {"data": [{"id": "test-model"}]}
     reply = Mock()
@@ -32,8 +33,12 @@ def test_zsco_preserves_v2_requests(monkeypatch, capsys):
         post.reset_mock()
         path = ROOT / "document" / filename
         monkeypatch.setattr(sys, "argv", [str(path), "-s"])
-        runpy.run_path(str(path), run_name="__main__")
-        assert "Tokens: 24 / 132" in capsys.readouterr().out
+        with patch("time.perf_counter", side_effect=[10.0, 10.0 + elapsed]):
+            runpy.run_path(str(path), run_name="__main__")
+        output = capsys.readouterr().out.splitlines()
+        assert "Tokens: 24 / 132" in output
+        assert f"Time Consumed: {elapsed}" in output
+        assert f"TPS: {expected_tps}" in output
         return [json.loads(call.kwargs["data"]) for call in post.call_args_list]
 
     baseline = run("maica_std_test_v2.py")

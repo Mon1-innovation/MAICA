@@ -163,7 +163,10 @@ def run_benchmark(settings):
     elapsed = time.perf_counter() - start
     print(f"Tokens: {output_tokens} / {all_tokens}")
     print(f"Time Consumed: {elapsed}")
-    print(f"TPS: {output_tokens / elapsed} / {all_tokens / elapsed}")
+    if elapsed > 0:
+        print(f"TPS: {output_tokens / elapsed} / {all_tokens / elapsed}")
+    else:
+        print("TPS: N/A / N/A")
 
 
 # 按 V2 题序保存。GenericModelHelper 读取 moni_dataset_2611.jsonl 和
