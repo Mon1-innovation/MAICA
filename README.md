@@ -57,6 +57,7 @@ MAICA DAA分支的模型:
 MAICA-MTTS模型:
 - MTTSv0-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv0-VoiceClone
 - MTTSv1-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv1-VoiceClone
+- MTTSv2-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv2-VoiceClone
 
 MAICA的基本数据集仓库: 
 - https://huggingface.co/datasets/edgeinfinity/MAICA_ds_basis

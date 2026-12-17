@@ -193,6 +193,7 @@ def check_params(envdir: str=None, extra_envdir: list=None, silent=False, parse_
         # So we should comment them out by default to prevent neutualizing new feats
         mute_by_default = (
             'MAICA_PROMPT_',
+            'MTTS_REF_TEXT_',
         )
         for index, line in enumerate(env_c):
             for m in mute_by_default:

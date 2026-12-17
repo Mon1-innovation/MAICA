@@ -57,6 +57,7 @@ DAA branch of MAICA core model:
 MAICA-MTTS model:
 - MTTSv0-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv0-VoiceClone
 - MTTSv1-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv1-VoiceClone
+- MTTSv2-VoiceClone: https://huggingface.co/edgeinfinity/MTTSv2-VoiceClone
 
 Basic datasets of MAICA: 
 - https://huggingface.co/datasets/edgeinfinity/MAICA_ds_basis
