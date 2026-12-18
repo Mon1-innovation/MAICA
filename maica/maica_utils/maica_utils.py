@@ -324,6 +324,7 @@ class ReUtils():
     re_sub_multi_spaces = re.compile(r'\s{2,}')
     re_sub_ellipsis = re.compile(r'\.\.\.')
     re_sub_strip_spaces = re.compile(r"\s*$", re.M)
+    re_sub_exclaimations = re.compile(r"[！!]")
 
 class Decos():
     """Do not initialize."""
