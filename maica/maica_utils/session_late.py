@@ -10,7 +10,7 @@ import datetime
 from typing import *
 from enum import StrEnum
 from math import ceil
-from pydantic import BaseModel, Field, TypeAdapter, create_model
+from pydantic import Field, WithJsonSchema
 from random import sample
 from dateutil.relativedelta import relativedelta
 from .gcm import GenCorrectionModel
@@ -211,6 +211,16 @@ If none of the information is relevant with query, you can output empty.\
         return selection_result.items
     
 
+def _format_switch_choices(choices: list[str]) -> str:
+    """Use compact lists, falling back to quoted values for ambiguous boundaries."""
+    if not choices or any(
+        "," in item or not item.isprintable() or item != item.strip()
+        for item in choices
+    ):
+        return orjson.dumps(choices).decode()
+    return ", ".join(choices)
+
+
 class SessionTriggerLlmMixin():
 
     session_num: int
@@ -219,81 +229,72 @@ class SessionTriggerLlmMixin():
     content_temp: list
 
 
-    async def predict_trigger(self, query: str):
-        """We make st do this itself, since we used llm in sp already."""
+    async def predict_trigger(self, query: str) -> tuple[bool, str | None]:
+        """Check for an action request and select a tool by name without invoking it."""
         session = MaicaSession()
         target_lang = self.fsc.maica_settings.basic.target_lang
         conn = self.fsc.mnerve_conn or self.fsc.mfocus_conn
 
-        text_l = []
+        # Keep all capabilities together so long clothing lists do not bury other tools.
+        names = []
+        actions = []
+        options = []
         for tr in self._get_triggers():
-            t, _ = tr.to_descr()
-            if t:
-                text_l.append(t)
+            description, choices = tr.to_descr()
+            if description is None:
+                continue
+            names.append(tr.name)
+            label = " ".join(to_str(description, target_lang).split())
+            actions.append(f"- `{tr.name}` {label}")
+            if choices is not None:
+                options.append(f"- `{tr.name}` {_format_switch_choices(choices)}")
 
-        descr_text = list_to_bullets(text_l)
-
-        if not descr_text:
+        if not names:
             return False, None
 
-        # Dynamic class here, since each time the enum changes
-        # We also write the alternative non-precision way
-        # if True:
-        #     TrigSelectionResults = create_model(
-        #         "TrigSelectionResults",
-        #         item=(
-        #             Optional[
-        #                 Literal[*choices_l]
-        #             ],
-        #             Field(
-        #                 ...,
-        #                 description="你选择的条目, 原样输出." if target_lang == 'zh' else "The item you choose, output as-is."
-        #             )
-        #         )
-        #     )
-        # else:
-        #     class TrigSelectionResults(BaseModel):
-        #         item: Optional[str] = Field(
-        #             description="你选择的条目, 原样输出." if target_lang == 'zh' else "The item you choose, output as-is."
-        #         )
+        operation_schema = WithJsonSchema({"type": ["string", "null"], "enum": [*names, None]})
 
-        # No that's dumb and costy. We just need to verify a true-or-false, if the query can be satisfied.
         class TrigSelectionResults(GenCorrectionModel):
             requested: bool = Field(
-                description="是否涉及游戏操作." if target_lang == 'zh' else "If any in-game action is involved."
+                description="用户是否请求执行游戏操作." if target_lang == 'zh' else "Did the user request a game action?"
             )
-            operation: Optional[str] = Field(
-                description="你选择的工具, 原样输出." if target_lang == 'zh' else "The tool you choose, output as-is."
+            operation: Annotated[str | None, operation_schema] = Field(
+                description="匹配的工具名, 无匹配时填 null." if target_lang == 'zh' else "Exact matching tool name, or null."
             )
             _default_resp = {
                 "requested": False,
                 "operation": None,
             }
 
-        system = MaicaSessionItem(
-            "system",
-            agents_md() + _Bt(
+        prompt = agents_md() + _Bt(
 """\
-根据用户要求, 从提供的工具中作出选择.
-请依据以下规则输出:
-- 如果用户没有要求执行操作, 对requested输出false.
-- 如果要求执行操作, 对requested输出true.
-    - 如果操作无法通过已知工具完成, 或requested为false, 对operation输出null.
-    - 反之, 对operation输出对应的工具选择.
-以下是工具列表:\
+根据用户要求, 对提供的工具执行预检.
+这些工具可在核心模型回复后代为执行游戏操作. 请仅根据本轮清单判断能否满足用户的请求.
+
+- 用户没有请求操作时(如只说"晚安"), 填 `requested=false`, `operation=null`.
+- 用户请求操作时填 `requested=true`, 即使没有可用工具. 问句也可以表达请求.
+- 按目的匹配同义和口语表达, 操作对象和结果必须一致. 例如, 若有"帮助玩家离开游戏"的工具, 它能满足"帮我关一下游戏", 而"暂时离开"和"关闭电脑"是不同的操作.
+- 用户指定物品时, 先核对该工具的可选项. 品类, 颜色和款式等条件必须由同一项满足, 不可拼凑或用近似项替代.
+- 在 `operation` 中原样填写最匹配的工具名. 若没有对应工具, 或用户指定的选项或数值不可用, 填 `null`.
+
+以下是本轮可用工具:
 """,
 """\
-Choose from provided tools according to user's request.
-Please follow the following rules:
-- If user request does not require taking actions, output false in "requested" field.
-- If it does require taking actions, output true in "requested" field.
-    - If actions required are not satisfiable with known tools, or "requested" field is false, output null in "operation" field.
-    - Otherwise, output corresponding tool choice in "operation" field.
-Here is the tools list:\
+Precheck provided tools according to user's query.
+These tools can act on the core model's behalf after it replies. Consider only the tools listed for this turn.
+
+- For conversation alone (e.g. "good night"), set `requested=false` and `operation=null`.
+- Set `requested=true` for action requests, including polite questions, even if no tool fits.
+- Match by intent, including synonyms. The target and outcome must both match. A tool for quitting the game can satisfy "Could you close the game?" Taking a short break and shutting down the computer are different actions.
+- For a specific item, check the choices for that tool. A single choice must match all requested attributes such as type, color and style. Do not combine choices or substitute a similar item.
+- Set `operation` to the exact name of the best matching tool. Use `null` if no tool fits or the requested choice or value is unavailable.
+
+Available tools:
 """
-            ) + descr_text,
-        )
-        session.append(system)
+        ) + "\n".join(actions)
+        if options:
+            prompt += _Bt("\n\n可选项:\n", "\n\nAvailable choices:\n") + "\n".join(options)
+        session.append(MaicaSessionItem("system", prompt))
 
         user_query = MaicaSessionItem(
             "user",
@@ -313,4 +314,7 @@ Here is the tools list:\
         resp = await conn.make_completion(**completion_args)
         selection_result = TrigSelectionResults.model_validate_json(resp.output_text)
 
-        return selection_result.requested, selection_result.operation
+        # Some providers only support JSON mode. Preserve a request even if its name is invalid.
+        if not selection_result.requested or selection_result.operation not in names:
+            return selection_result.requested, None
+        return True, selection_result.operation

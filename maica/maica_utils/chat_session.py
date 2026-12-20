@@ -124,11 +124,8 @@ class MaicaSessionItem(BaseModel):
             return self.preserved
 
 
-    def form_known_info(self):
-        """
-        Form the known_info dict into a str. Maybe we use markdown since it's more modern.
-        Note that in v1.3, we have unified known_info, so it's completely dict[str, str].
-        """
+    def form_known_info(self) -> str:
+        """Render the current turn's information in the target language."""
         known_info = self.context.known_info
         # {
         #     "time_acquire": "现在是...",
@@ -138,21 +135,17 @@ class MaicaSessionItem(BaseModel):
 
         # Specially, mf_llm_concl is also here:
         #     "generated_guidance": "总的来说, ...",
-        # If generated_guidance exist, we ignore everything else.
         # }
 
-        # Note: now we do not force the generated_guidance was generated with useful info
-        # It's too complex to judge, and new behavior benefits behavior consistecy
+        # MFocus summarizes its tool results. The independent MTrigger precheck
+        # can finish after that summary, so always include its guidance separately.
+        if "generated_guidance" in known_info:
+            summary = known_info["generated_guidance"]
+            if prediction := known_info.get("mt_prediction"):
+                return list_to_bullets([summary, prediction]).to_str(self.target_lang)
+            return to_str(summary, self.target_lang)
 
-        if known_info:
-            if "generated_guidance" in known_info:
-                known_str = known_info["generated_guidance"]
-
-            else:
-                known_str = list_to_bullets(known_info.values()).to_str(self.target_lang)
-        else:
-            known_str = ""
-        return known_str
+        return list_to_bullets(known_info.values()).to_str(self.target_lang)
 
 
     def form_generic_help(self):

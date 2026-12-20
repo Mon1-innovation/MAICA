@@ -1028,7 +1028,8 @@ def _update_on_duplicate(li: list[dict], unique: str):
         if (du := d[unique]) in dbu:
             dbu[du].update(d)
         else:
-            dbu[du] = d
+            # Temporary overrides must not change the stored trigger.
+            dbu[du] = d.copy()
 
     return list(dbu.values())
 
@@ -1039,8 +1040,15 @@ class SessionTriggerMixin():
     fsc: FullSocketsContainer
     content: list
     content_temp: list
+    _round_triggers: list[TypeTrigger] | None = None
 
-    def _get_triggers(self):
+    def _get_triggers(self) -> list[TypeTrigger]:
+        """Keep the validated tools and their sampled choices together for one request."""
+        if self._round_triggers is None:
+            self._round_triggers = self._parse_triggers()
+        return self._round_triggers
+
+    def _parse_triggers(self) -> list[TypeTrigger]:
         affs = 0
         mems = 0
         switches = 0
@@ -1083,9 +1091,11 @@ class SessionTriggerMixin():
         except Exception as e:
             raise MaicaInputWarning(f"Triggers list validation failed: {str(e)}")
         
-        triggers = triggers_m.root
+        return triggers_m.root
 
-        return triggers
+    def operation_label(self, name: str) -> BilingualText:
+        """Give the core model the selected action's meaning without its options or internal ID."""
+        return next(t.exprop.item_name for t in self._get_triggers() if t.name == name)
     
     def form_jsc(self, curr_aff: Optional[int] = None):
         triggers = self._get_triggers()

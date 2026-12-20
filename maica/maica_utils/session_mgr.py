@@ -60,12 +60,18 @@ class SessionTrigger(DbBoundObject, SessionTriggerMixin, SessionTriggerLlmMixin)
     
     def clear_temp(self):
         self.content_temp = []
+        self._round_triggers = None
+
+    def load(self, item):
+        self._round_triggers = None
+        super().load(item)
 
     def on_acquire(self):
         self.clear_temp()
     
     def validate(self, *args, **kwargs):
-        self._get_triggers()
+        # A temporary table may have just been supplied for this request.
+        self._round_triggers = self._parse_triggers()
         return super().validate(*args, **kwargs)
     
 # That float is last acquired timestamp

@@ -84,9 +84,13 @@ async def pre_core_pipelines(
 
             if requested:
                 if operation:
+                    label = st.operation_label(operation)
                     t = _Bt(
-                        f"你可以完成{{player_name}}的请求({operation}), 请作正面回答.",
-                        f"You can satisfy {{player_name}}'s request({operation}), please answer positively.",
+                        "你可以完成{player_name}的请求(",
+                        "You can satisfy {player_name}'s request(",
+                    ) + label + _Bt(
+                        "), 请作正面回答.",
+                        "), please answer positively.",
                     )
                 else:
                     t = _Bt(

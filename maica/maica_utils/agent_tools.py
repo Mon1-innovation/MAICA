@@ -2,6 +2,7 @@
 import asyncio
 
 from abc import ABC, abstractmethod
+from functools import cached_property
 from pydantic import BaseModel, Field, model_validator
 from types import *
 from typing import *
@@ -128,7 +129,8 @@ class BaseTrigger(BaseModel, ABC):
     def to_tool(self) -> WrappedOpenAITool: ...
 
     # This could be defaulted
-    def to_descr(self) -> Tuple[Optional[_Ct], list[_Ct]]:
+    def to_descr(self) -> Tuple[Optional[_Ct], Optional[list[str]]]:
+        """Short precheck description and optional switch choices. Internal tools stay hidden."""
         return None, []
 
 
@@ -178,6 +180,11 @@ class SwitchTrigger(BaseTrigger):
         curr_item: Optional[str] = None
         suggestion: bool = False
 
+        @cached_property
+        def choices(self) -> list[str]:
+            """Precheck and MTrigger share this sample for the current turn."""
+            return limit_length(self.item_list, 72)
+
         def to_properties(self):
             required_params = [
                 WrappedOpenAIToolProperty(
@@ -187,7 +194,7 @@ class SwitchTrigger(BaseTrigger):
                         f"根据用户的要求, 从以下{self.item_name.zh}中选出最合适的一项. 如果没有任何一项合适, 则回答null.",
                         f"According to user's request, choose the most proper {self.item_name.en} from the following list. Output null if none of them is proper.",
                     ),
-                    enum=limit_length(self.item_list, 72) + [None],
+                    enum=self.choices + [None],
                 )
             ]
             if self.suggestion:
@@ -228,29 +235,7 @@ class SwitchTrigger(BaseTrigger):
         )
     
     def to_descr(self):
-        choose = _Bt(
-            "选择",
-            "choose ",
-        )
-        choose_list = [
-            choose + i
-            for i in self.exprop.item_list
-        ]
-
-        text = _Bt(
-            "切换",
-            "Change ",
-        )\
-        + self.exprop.item_name\
-        + ": "
-        
-        for index, i in enumerate(choose_list):
-            text += i
-            if index < len(choose_list) - 1:
-                text += ", "
-
-        choices = choose_list
-        return text, choices
+        return self.exprop.item_name, self.exprop.choices
 
 
 class MeterTrigger(BaseTrigger):
@@ -308,21 +293,8 @@ class MeterTrigger(BaseTrigger):
         )
     
     def to_descr(self):
-        t1 = _Bt(
-            "调整",
-            "Adjust ",
-        )\
-        + self.exprop.item_name
-
-        text = t1 + ": "\
-        + _Bt(
-            "范围",
-            "range ",
-        )\
-        + f"{self.exprop.value_limits[0]}~{self.exprop.value_limits[1]}"
-
-        choices = [t1]
-        return text, choices
+        lower, upper = self.exprop.value_limits
+        return self.exprop.item_name + _Bt(" 可调范围", " range") + f" [{lower}, {upper}]", None
 
 
 class BooleanTrigger(BaseTrigger):
@@ -345,14 +317,7 @@ class BooleanTrigger(BaseTrigger):
         )
     
     def to_descr(self):
-        text = _Bt(
-            "触发",
-            "Trigger ",
-        )\
-        + self.exprop.item_name
-
-        choices = [text]
-        return text, choices
+        return self.exprop.item_name, None
 
 
 class MemoryTrigger(BaseTrigger):

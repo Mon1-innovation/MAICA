@@ -194,7 +194,7 @@ class MaicaSettings(BaseModel):
         esearch_llm_concl: bool = True
         """Force agent to resort information acquired from Internet."""
         mf_precheck_mt: bool = True
-        """Add MTrigger toollist to MFocus tools for a precheck."""
+        """Check whether MTrigger can fulfill the user's request before the core model replies."""
         memory_concl_arc: Literal[0, 1, 2] = 1
         """Conclude archived / purged sessions into summarizations."""
         nsfw_acceptive: bool = True
