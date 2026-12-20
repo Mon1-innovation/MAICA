@@ -14,6 +14,7 @@ import platform
 import colorama
 import time
 import datetime
+import pytz
 import random
 import traceback
 import websockets
@@ -543,7 +544,7 @@ def default(exp, default, default_list: Collection=(None, )) -> Any:
     """If exp is in default list(normally None), use default."""
     return default if exp in default_list else exp
 
-def agents_md(**kwargs):
+def agents_md(apply_time=False, tz: Optional[str] = None, geolocation: Optional[str] = None, **kwargs):
     """By this name (kinda joky), I mean all auxiliary models recieve this instruction."""
 
     apply_nickname = kwargs.get("apply_nickname", False)
@@ -554,21 +555,64 @@ def agents_md(**kwargs):
     mnzh = to_str(m_nickname_text, 'zh')
     mnen = to_str(m_nickname_text, 'en')
 
-    return BilingualText(
+    additional_gld = BilingualText()
+
+    if apply_time:
+        time_now = datetime.datetime.now(datetime.timezone.utc)
+
+        def local_time(lang):
+            zone = pytz.timezone(translate_tz(tz or lang))
+            return f"{time_now.astimezone(zone):%Y-%m-%d %H:%M:%S} ({zone})"
+
+        try:
+            additional_gld += BilingualText(
+                f"用户当地时间为 {local_time('zh')}.",
+                f"The user's local time is {local_time('en')}.",
+            )
+        except pytz.UnknownTimeZoneError:
+            # Skip optional time information if the timezone is invalid.
+            pass
+
+    if isinstance(geolocation, str) and geolocation.strip():
+        if additional_gld:
+            additional_gld += " "
+        location = json.dumps(" ".join(geolocation.split()), ensure_ascii=False)
+        additional_gld += BilingualText(
+            f"用户提供的地理位置为 {location}.",
+            f"The user's reported location is {location}.",
+        )
+
+    if additional_gld:
+        additional_gld += "\n"
+
+    final = BilingualText(
 f"""\
 你正在作为一个工具模型工作, 以辅助另一个缺少工具能力的角色扮演模型(称为"核心模型").
 只有核心模型负责正面回答用户的输入. 请遵守指示要求, 不要擅自作答.
 用户被称为{{player_name}}{pnzh}. 与用户对话的角色本名为莫妮卡{mnzh}, 是{{player_name}}的女友. 你可以参考以理解上下文.
-以下是具体指示:
-
 """,
 f"""\
 You're now working as a tool model to assist another model, which is roleplaying-specialized and lacks tool abilities (referred to as "core model").
 Only core model should directly answer the user's query. Please follow the instructions and avoid transgressing your position.
 User is called {{player_name}}{pnen}, and the character talking with user is Monika{mnen}, {{player_name}}'s girlfriend. These could be useful understanding the context.
+""") + additional_gld + BilingualText(
+"""\
+以下是具体指示:
+
+""",
+"""\
 Here are the actual instructions:
 
 """)
+
+    return final
+
+def translate_tz(tz):
+    if tz == 'zh':
+        tz = "Asia/Shanghai"
+    elif tz in ('en', 'auto'):
+        tz = "America/Indiana/Vincennes"
+    return tz
 
 def wrap_ws_formatter(code, status, content, type, **kwargs) -> str:
     if not (

@@ -94,10 +94,7 @@ class AgentTools():
         if not tz:
             tz = self.fsc.maica_settings.basic.target_lang
 
-        if tz == 'zh':
-            tz = "Asia/Shanghai"
-        elif tz in ('en', 'auto'):
-            tz = "America/Indiana/Vincennes"
+        tz = translate_tz(tz)
 
         try:
             time_now = datetime.datetime.now(tz=pytz.timezone(tz))
@@ -456,7 +453,7 @@ class AgentTools():
     async def search_internet(self, query: str, org_query: Optional[str] = None, *args, **kwargs):
         """Searches result from internet."""
         target_lang = self.fsc.maica_settings.basic.target_lang
-        res = await internet_search(self.fsc, query)
+        res = await internet_search(self.fsc, query, geolocation=self.sp.read_key('mas_geolocation'))
 
         res = self.AgentInternets(res)
         res.target_lang = target_lang

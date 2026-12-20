@@ -10,9 +10,10 @@ from . import providers
 
 _Bt = BilingualText
 
-async def internet_search(fsc: FullSocketsContainer, query):
+async def internet_search(fsc: FullSocketsContainer, query, geolocation: Optional[str] = None):
     session = MaicaSession()
     target_lang = fsc.maica_settings.basic.target_lang
+    tz = fsc.maica_settings.basic.tz or target_lang
     conn = fsc.mnerve_conn or fsc.mfocus_conn
 
     @Decos.conn_retryer_factory()
@@ -56,7 +57,7 @@ async def internet_search(fsc: FullSocketsContainer, query):
         elif results_list:
             system = MaicaSessionItem(
                 "system",
-                agents_md() + _Bt("""\
+                agents_md(apply_time=True, tz=tz, geolocation=geolocation) + _Bt("""\
 你接下来会收到一些来自互联网的信息和一个问题.
 你应将信息中与问题相关的部分整理总结成一个自然句, 保持内容简洁有效, 并将其输出.
 如果没有任何信息与问题相关, 你可以输出null.\
@@ -90,7 +91,7 @@ If none of the information is relevant with query, you can output null.\
 
         system = MaicaSessionItem(
             "system",
-            agents_md() + _Bt("""\
+            agents_md(apply_time=True, tz=tz, geolocation=geolocation) + _Bt("""\
 你接下来会收到一个问题.
 你应调用工具搜索互联网, 将结果整理总结成一个自然句, 保持内容简洁有效, 并将其输出.
 如果没有任何结果与问题相关, 你可以输出null.\

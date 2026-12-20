@@ -1,0 +1,145 @@
+import asyncio
+import datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from maica.maica_utils import (
+    G,
+    BilingualText,
+    FakeChatCompletion,
+    FullSocketsContainer,
+    MaicaInputWarning,
+    MaicaSession,
+    MaicaSessionItem,
+    SessionPersistent,
+    agents_md,
+)
+from maica.mfocus.agent_modules import AgentTools
+from maica.mfocus.mfocus_llm import MfPipeliner
+from maica.mtools import internet_search, providers
+
+
+def test_agent_context_is_optional_and_preserves_names():
+    assert agents_md(tz="UTC", geolocation="   ") == agents_md()
+    prompt = agents_md(
+        geolocation=" 南京 ",
+        apply_nickname=True,
+        m_nickname_text=BilingualText("(昵称小莫)", " (nickname Mo)"),
+    )
+    assert "{player_name}(昵称[player_nickname])" in prompt.zh
+    assert prompt.zh.index("小莫") < prompt.zh.index("南京") < prompt.zh.index("以下是具体指示")
+    assert prompt.en.index("nickname Mo") < prompt.en.index("南京") < prompt.en.index("Here are the actual instructions")
+    assert "local time" not in prompt.en
+    assert prompt.auto == prompt.en
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "auto"])
+def test_agent_context_uses_one_line_only_when_present(lang):
+    default = agents_md().to_str(lang).splitlines(keepends=True)
+    location = "  New\n  York  "
+    for apply_time, place in [(True, None), (False, location), (True, location)]:
+        lines = agents_md(apply_time, "UTC", place).to_str(lang).splitlines(keepends=True)
+        assert lines[:3] + lines[4:] == default
+        line = lines[3]
+        assert line == line.strip() + "\n"
+        assert ("(UTC)" in line) == apply_time
+        assert ('"New York"' in line) == bool(place)
+        if apply_time and place:
+            assert "(UTC). " in line and "  " not in line
+
+
+def test_agent_time_matches_the_time_tool_across_local_dates(monkeypatch):
+    class Clock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, 1, 2, 3, tzinfo=datetime.UTC).astimezone(tz)
+
+    monkeypatch.setattr(datetime, "datetime", Clock)
+    prompt = agents_md(apply_time=True)
+    assert "2026-01-01 09:02:03 (Asia/Shanghai)" in prompt.zh
+    assert "2025-12-31 20:02:03 (America/Indiana/Vincennes)" in prompt.en
+    assert prompt.auto == prompt.en
+
+    fsc = FullSocketsContainer()
+    tools = AgentTools(fsc, SessionPersistent(fsc=fsc))
+    for tz in ("zh", "en", "auto", "Asia/Kathmandu"):
+        fsc.maica_settings.basic.tz = tz
+        local = tools._time_tz()
+        expected = f"{local:%Y-%m-%d %H:%M:%S} ({local.tzinfo})"
+        prompt = agents_md(apply_time=True, tz=tz)
+        assert expected in prompt.zh and expected in prompt.en
+
+    fsc.maica_settings.basic.tz = "Invalid/Zone"
+    with pytest.raises(MaicaInputWarning):
+        tools._time_tz()
+    assert agents_md(True, "Invalid/Zone", "南京") == agents_md(geolocation="南京")
+
+
+@pytest.mark.parametrize("responses", [False, True])
+@pytest.mark.parametrize("access, temporary, expected", [
+    (True, None, "Portland"),
+    (False, None, None),
+    (False, "Seattle", "Seattle"),
+])
+def test_search_context_respects_savefile_access(monkeypatch, responses, access, temporary, expected):
+    monkeypatch.setattr(G.A, "RESPONSES_SERP", str(int(responses)))
+    search = AsyncMock(return_value=providers.SerpResults(results=[{"title": "Show", "description": "Tomorrow"}]))
+    monkeypatch.setattr(providers, "get_asearch", lambda: search)
+    complete = AsyncMock(return_value=FakeChatCompletion('{"conclusion":"A show"}'))
+    fsc = FullSocketsContainer()
+    fsc.mfocus_conn = SimpleNamespace(make_completion=complete)
+    fsc.maica_settings.basic.target_lang = "en"
+    fsc.maica_settings.basic.tz = "America/Los_Angeles"
+    fsc.maica_settings.basic.savefile_access = access
+    sp = SessionPersistent(fsc=fsc)
+    sp.content["mas_geolocation"] = "Portland"
+    if temporary:
+        sp.content_temp["mas_geolocation"] = temporary
+
+    query = "Shows tomorrow"
+    _, result = asyncio.run(AgentTools(fsc, sp).search_internet(query))
+
+    assert result == ["A show"]
+    request = complete.await_args.kwargs
+    system, user = request["input"]
+    assert "America/Los_Angeles" in system["content"]
+    assert ("Portland" in system["content"]) == (expected == "Portland")
+    assert ("Seattle" in system["content"]) == (expected == "Seattle")
+    if responses:
+        search.assert_not_awaited()
+        assert request["tools"] == [{"type": "web_search"}]
+        assert user["content"] == f"Question: {query}"
+    else:
+        search.assert_awaited_once_with(query, "en")
+        assert "tools" not in request
+        assert user["content"] == f"Information: Show: Tomorrow\nQuestion: {query}"
+
+
+@pytest.mark.parametrize("responses", ["0", "1"])
+def test_mfocus_does_not_receive_search_context_before_tool_calls(monkeypatch, responses):
+    monkeypatch.setattr(G.A, "RESPONSES_SERP", responses)
+    monkeypatch.setattr(providers, "get_asearch", lambda: AsyncMock())
+    fsc = FullSocketsContainer()
+    sp = SessionPersistent(fsc=fsc)
+    sp.content["mas_geolocation"] = "南京"
+    session = MaicaSession()
+    session.append(MaicaSessionItem("user", "明天附近有什么展览？", target_lang="zh"))
+    pipeline = MfPipeliner(session, fsc, sp)
+    pipeline._construct_tools()
+    pipeline._construct_messages()
+    system = pipeline.mf_session.utilize(manual_prompt=True)[0]["content"]
+    assert any(tool["name"] == "search_internet" for tool in pipeline.tools)
+    assert "南京" not in system and "Asia/Shanghai" not in system
+
+
+def test_traditional_search_without_summary_returns_raw_results(monkeypatch):
+    monkeypatch.setattr(G.A, "RESPONSES_SERP", "0")
+    results = [{"title": str(i), "description": "展览"} for i in range(6)]
+    search = AsyncMock(return_value=providers.SerpResults(results=results))
+    monkeypatch.setattr(providers, "get_asearch", lambda: search)
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.extra.esearch_llm_concl = False
+    assert asyncio.run(internet_search(fsc, "南京展览")) == [f"{i}: 展览" for i in range(5)]
+    search.assert_awaited_once_with("南京展览", "zh")
