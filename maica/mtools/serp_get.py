@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import traceback
 
 from typing import *
@@ -10,7 +11,9 @@ from . import providers
 
 _Bt = BilingualText
 
-async def internet_search(fsc: FullSocketsContainer, query, geolocation: Optional[str] = None):
+async def internet_search(
+        fsc: FullSocketsContainer, query, geolocation: Optional[str] = None, effort: Optional[str] = None,
+    ):
     session = MaicaSession()
     target_lang = fsc.maica_settings.basic.target_lang
     tz = fsc.maica_settings.basic.tz or target_lang
@@ -18,10 +21,15 @@ async def internet_search(fsc: FullSocketsContainer, query, geolocation: Optiona
 
     @Decos.conn_retryer_factory()
     async def _search(fake_self, query, target_lang):
-        res_m = await (providers.get_asearch())(query, target_lang)
+        asearch = providers.get_asearch()
+        use_effort = effort in providers.SEARCH_EFFORTS and "effort" in inspect.signature(asearch).parameters
+        if use_effort:
+            res_m = await asearch(query, target_lang, effort=effort)
+        else:
+            res_m = await asearch(query, target_lang)
         if not res_m.results:
             raise MaicaInternetWarning('Search result is empty')
-        return res_m
+        return res_m, use_effort
 
     class EnetSearchConcl(GenCorrectionModel):
         conclusion: Optional[str] = Field(
@@ -37,8 +45,9 @@ async def internet_search(fsc: FullSocketsContainer, query, geolocation: Optiona
     # Traditional serp impl
     if not int(G.A.RESPONSES_SERP):
 
+        use_effort = False
         try:
-            res_m = await _search(DummyClass(name="serp"), query, target_lang)
+            res_m, use_effort = await _search(DummyClass(name="serp"), query, target_lang)
 
             for index, res_i in enumerate(res_m.results):
                 source = f"({res_i.source}) " if res_i.source else ""
@@ -52,7 +61,8 @@ async def internet_search(fsc: FullSocketsContainer, query, geolocation: Optiona
             await messenger(fsc.websocket, "mfocus_serp_failed", f"MFocus serp failed: {str(e)}", 408, fsc.tracker_id)
     
         if not fsc.maica_settings.extra.esearch_llm_concl:
-            results_list = results_list[:5]
+            if not use_effort:
+                results_list = results_list[:5]
 
         elif results_list:
             system = MaicaSessionItem(

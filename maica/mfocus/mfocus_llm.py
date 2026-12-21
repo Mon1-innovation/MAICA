@@ -145,6 +145,15 @@ class MfPipeliner():
                         "需要搜索的内容, 应当是简洁明确的关键词.",
                         "The question you want to search, should be concise and clear keywords."
                     )
+                ),
+                _Wtp(
+                    name="effort",
+                    type="string",
+                    enum=list(providers.SEARCH_EFFORTS),
+                    description=_Bt(
+                        "按本次查询所需的信息量选择. 仅查证日期, 名称或数值等单一事实时用 low; 了解概况或主要变化时用 medium; 需要广泛收集信息或对比多个来源时用 high.",
+                        "Use low for a single fact such as a date, name or number. Use medium for an overview or key changes. Use high for broad research or comparisons across sources."
+                    )
                 )
             ]
         )

@@ -450,10 +450,12 @@ class AgentTools():
             text = text.to_str(target_lang)
             return text
 
-    async def search_internet(self, query: str, org_query: Optional[str] = None, *args, **kwargs):
+    async def search_internet(
+            self, query: str, org_query: Optional[str] = None, effort: Optional[str] = None, *args, **kwargs
+        ):
         """Searches result from internet."""
         target_lang = self.fsc.maica_settings.basic.target_lang
-        res = await internet_search(self.fsc, query, geolocation=self.sp.read_key('mas_geolocation'))
+        res = await internet_search(self.fsc, query, geolocation=self.sp.read_key('mas_geolocation'), effort=effort)
 
         res = self.AgentInternets(res)
         res.target_lang = target_lang

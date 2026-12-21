@@ -15,7 +15,7 @@ prio = 35
 requires = ["DEEPSEEK_SEARCH_KEY"]
 
 _SEARCH_URL = "https://api.deepseek.com/v1/tools/search"
-_RESULT_COUNT = 10
+_RESULT_COUNTS = {"low": 3, "medium": 5, "high": 10}
 
 
 class DeepSeekResults(SerpResults):
@@ -51,14 +51,15 @@ class DeepSeekResults(SerpResults):
         return {"results": results}
 
 
-async def asearch(query: str, target_lang: TargetLangType = "zh") -> SerpResults:
+async def asearch(query: str, target_lang: TargetLangType = "zh", effort: str = "high") -> SerpResults:
+    count = _RESULT_COUNTS.get(effort, _RESULT_COUNTS["high"])
     headers = {
         "Authorization": f"Bearer {TpAPIKeys.DEEPSEEK_SEARCH_KEY}",
         "Content-Type": "application/json",
     }
     payload = {
         "query": query,
-        "count": _RESULT_COUNT,
+        "count": count,
         "need_content": False,
     }
 
@@ -70,7 +71,9 @@ async def asearch(query: str, target_lang: TargetLangType = "zh") -> SerpResults
             timeout=30,
         )
         response.raise_for_status()
-        return DeepSeekResults.model_validate(response.json())
+        res_m = DeepSeekResults.model_validate(response.json())
+        del res_m.results[count:]
+        return res_m
 
 
 register_provider(prio, requires, asearch)

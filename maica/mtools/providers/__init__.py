@@ -7,6 +7,9 @@ the first module that implements a valid 'asearch' function with optional 'requi
 'asearch' must accept (query, target_lang), and returns a SerpResults model. This 
 implementation will only take effect if all items in 'requires' exist in TpAPIKeys.
 
+Providers may accept an optional 'effort' keyword and choose their own result
+counts for 'low', 'medium' and 'high'. Two-argument providers ignore effort.
+
 The local solution is not stable and efficient enough, so I might be using some third-
 party apis. They're not ads.
 
@@ -17,12 +20,15 @@ from maica.maica_utils import *
 from .base import SerpResults, get_providers, get_asearch, available_list
 from . import _activator
 
+SEARCH_EFFORTS = ("low", "medium", "high")
+
 def pkg_init_serp_provider():
     global available_list
     available_list.extend(get_providers())
     sync_messenger(info=f"[maica-serp] Available SERP providers: {', '.join([str(i[0]) for i in available_list]) or None}", type=MsgType.DEBUG)
 
 __all__ = [
+    'SEARCH_EFFORTS',
     'SerpResults',
     'get_asearch',
 ]

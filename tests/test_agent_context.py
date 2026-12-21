@@ -134,12 +134,29 @@ def test_mfocus_does_not_receive_search_context_before_tool_calls(monkeypatch, r
     assert "南京" not in system and "Asia/Shanghai" not in system
 
 
-def test_traditional_search_without_summary_returns_raw_results(monkeypatch):
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_search_tool_offers_three_effort_levels(monkeypatch, lang):
+    monkeypatch.setattr(providers, "get_asearch", lambda: AsyncMock())
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.basic.target_lang = lang
+    pipeline = MfPipeliner(MaicaSession(), fsc, SessionPersistent(fsc=fsc))
+    pipeline._construct_tools()
+    search = next(t for t in pipeline.tools if t["name"] == "search_internet")
+    params = search["parameters"]
+    assert params["required"] == ["query", "effort"]
+    effort = params["properties"]["effort"]
+    assert effort["type"] == "string"
+    assert effort["enum"] == ["low", "medium", "high"]
+    assert all(level in effort["description"] for level in effort["enum"])
+
+
+@pytest.mark.parametrize("effort", [None, "low", "high"])
+def test_traditional_search_without_summary_returns_raw_results(monkeypatch, effort):
     monkeypatch.setattr(G.A, "RESPONSES_SERP", "0")
     results = [{"title": str(i), "description": "展览"} for i in range(6)]
     search = AsyncMock(return_value=providers.SerpResults(results=results))
     monkeypatch.setattr(providers, "get_asearch", lambda: search)
     fsc = FullSocketsContainer()
     fsc.maica_settings.extra.esearch_llm_concl = False
-    assert asyncio.run(internet_search(fsc, "南京展览")) == [f"{i}: 展览" for i in range(5)]
+    assert asyncio.run(internet_search(fsc, "南京展览", effort=effort)) == [f"{i}: 展览" for i in range(5)]
     search.assert_awaited_once_with("南京展览", "zh")
