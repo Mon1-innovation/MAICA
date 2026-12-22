@@ -197,6 +197,7 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
         "savefile_access": true,
         "target_lang": "zh",
         "session_len_limit": 8192,
+        "session_rnds_limit": 24,
 
         "prompt_pname_repl": false,
         "prompt_monika_nickname": false,
@@ -270,6 +271,14 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
     * 长度超过限制的 2/3 之后, 每次生成结束会发送警告.
     * 长度超过限制后, MAICA会裁剪其中较早的部分, 直至少于限制的 2/3 .
     * 过大或过小的值可能导致表现和性能问题.
+
+* session_rnds_limit: 会话保留的最大轮数. 范围10-60或-1(禁用).
+
+    * 长度超过限制的 2/3 之后, 每次生成结束会发送警告.
+    * 长度超过限制后, MAICA会裁剪其中较早的部分, 直至少于限制的 2/3 .
+    * 过大或过小的值可能导致表现和性能问题.
+
+> session_len_limit 和 session_rnds_limit 存在共同限制. 当任意一项超过限制后, 裁剪会使剩余长度离开二者限制阈值.
 
 ### 高级设置:
 
@@ -1110,6 +1119,7 @@ query可以携带临时的触发器表, 并临时添加到上传的触发器表.
     "esearch_llm_concl": true,
     "frequency_penalty": 0.44,
     "session_len_limit": 8192,
+    "session_rnds_limit": 24,
     "max_tokens": 1600,
     "mf_llm_concl": false,
     "nsfw_acceptive": true,

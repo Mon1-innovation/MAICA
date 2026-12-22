@@ -1,7 +1,9 @@
 import asyncio
 import time
+from unittest.mock import AsyncMock
 
 import bcrypt
+import orjson
 import pytest
 import sqlalchemy
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -31,6 +33,7 @@ from maica.maica_utils.database_utils import ReadOnlySession
 from maica.maica_utils.users_utils import FscUsersFuncMixin
 from maica.maica_http import ShortConnHandler
 from maica.initializer.migrations import migration_4, migration_5, migration_6
+from maica.mtrigger.post_core_pipeliner import post_core_pipelines
 
 
 def test_create_or_update_flushes_insert_and_updates_existing_row() -> None:
@@ -100,6 +103,56 @@ def test_partial_archive_can_create_its_first_row() -> None:
                 assert "again" in archive.content
         finally:
             DatabaseUtils.SessionData = old_factory
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("rounds", "event", "code", "archived"), [
+    (16, "maica_history_slice_hint", 200, 0),
+    (24, "maica_history_sliced", 204, 9),
+])
+def test_round_limit_notifies_and_saves_history(monkeypatch, rounds, event, code, archived):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        monkeypatch.setattr(DatabaseUtils, "SessionData", async_sessionmaker(engine, expire_on_commit=False))
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(SqlBaseData.metadata.create_all)
+
+            fsc = FullSocketsContainer()
+            fsc.messenger = AsyncMock()
+            fsc.maica_settings.verification.user_id = 1
+            fsc.maica_settings.temp.chat_session = 1
+            fsc.maica_settings.update_settings(enable_mt=False, memory_concl_arc=0)
+            session = MaicaSession(1, fsc)
+            for i in range(rounds):
+                session.append(MaicaSessionItem("user", f"q{i}", target_lang="zh"))
+                session.append(MaicaSessionItem("assistant", f"a{i}"))
+            original = [item.content for item in session]
+
+            await post_core_pipelines(session, fsc, None, None)
+
+            fsc.messenger.assert_awaited_once()
+            status, message, actual_code = fsc.messenger.await_args.args
+            assert (status, actual_code) == (event, code)
+            assert "24 rounds" in message
+
+            saved = MaicaSession(1, fsc)
+            await saved.from_db()
+            assert saved[0].role == "system"
+            assert [item.content for item in saved[1:]] == original[2 * archived:]
+            async with DatabaseUtils.SessionData() as dbs:
+                row = await dbs.scalar(sqlalchemy.select(SqlCropArchived))
+                if archived:
+                    assert row.chat_session_id == saved.prim_key_id
+                    assert [item["content"] for item in orjson.loads(row.content)] == original[:2 * archived]
+                else:
+                    assert row is None
+        finally:
             await engine.dispose()
 
     asyncio.run(scenario())

@@ -488,21 +488,25 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
 
     
     async def crop_length(self) -> Tuple[MaicaSession, Literal[0, 1, 2]]:
-        """Making it V2 style."""
+        """Return archived rounds and the original status (0 normal, 1 warning, 2 cropped)."""
         use_api = bool(int(G.A.CALC_TOKENS))
-        max_length = self.fsc.maica_settings.basic.session_len_limit
-        warn_length = int(max_length * get_slice_threshold())
-        async def _tokens_calc(messages):
-            # This method lets model deployment calculate tokens amount
-            # With vllm optimizations and local network, it should be fast enough for loop calculation
-            # I'm not that sure
+        basic = self.fsc.maica_settings.basic
+        max_length = basic.session_len_limit
+        max_rounds = basic.session_rnds_limit
+        threshold = get_slice_threshold()
+        warn_length = max(1, int(max_length * threshold))
+        warn_rounds = max(1, int(max_rounds * threshold))
 
-            host_info = ExplainUrl(G.A.MCORE_ADDR)
-            return (await dld_json(f"{host_info.scheme}://{host_info.hostname}:{host_info.port}/tokenize", method='post', carriage={"messages": messages}))['count']
-
-        async def tokens_calc(messages):
+        async def count_tokens():
+            messages = self.utilize(text_only=True)
             if use_api:
-                tokens = await _tokens_calc(messages)
+                host_info = ExplainUrl(G.A.MCORE_ADDR)
+                result = await dld_json(
+                    f"{host_info.scheme}://{host_info.hostname}:{host_info.port}/tokenize",
+                    method='post',
+                    carriage={"messages": messages},
+                )
+                tokens = result['count']
             else:
                 # It's binary already, we just take bytes / 3 as a approximation of token count
                 tokens = len(orjson.dumps(messages)) / 3
@@ -510,17 +514,7 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
             sync_messenger(info=f"Session has {tokens} tokens in total", type=MsgType.DEBUG)
             return tokens
 
-        def tokens_eval(count):
-            match count:
-                case x if x < warn_length:
-                    return 0
-                case x if warn_length <= x < max_length:
-                    return 1
-                case x if max_length <= x:
-                    return 2
-                
-        cycle = 0
-        last_self_len = len(self)
+        self.sanitize()
         archiver = MaicaSession(self.session_num, self.fsc)
         # to_partial_archive pops system anyway, so it's okay to sanitize here first for convenience of memory
         archiver.sanitize()
@@ -531,45 +525,39 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
         # Inherit its memory
         archiver[0].context.memory_concl = self[0].context.memory_concl
 
-        while True:
-            cycle += 1
-            messages = self.utilize(text_only=True)
-            message_len = await tokens_calc(messages)
-            messages_stat = tokens_eval(message_len)
+        rounds = sum(item.role == "assistant" for item in self)
 
-            # If the session exceeds max length, we want to crop it until it goes below warn length
-            # So we don't have to perform this too often
-            if cycle <= 1:
-                initial_stat = messages_stat
-                stat_threshold = 0 if initial_stat >= 2 else 1
-            if messages_stat <= stat_threshold:
-                break
+        def rounds_reached(limit: int) -> bool:
+            return max_rounds != -1 and rounds >= limit
 
-            # Crop the oldest complete conversation round, preserving the
-            # system prompt and chronological order.
-            while len(self) > 1:
-                item = self.pop(1)
-                archiver.append(item)
-                if item.role == "assistant":
-                    break
+        if not rounds_reached(max_rounds):
+            length = await count_tokens()
+            if length < max_length:
+                if length >= warn_length or rounds_reached(warn_rounds):
+                    return archiver, 1
+                return archiver, 0
 
-            # Here be the deadlock preventions
-            if last_self_len == len(self):
-                raise MaicaDbError(f"Session cropper hit unexpected dead loop.\nSelf dump: {str(self)}\nArchiver dump: {str(archiver)}")
-            last_self_len = len(self)
+        # Either limit starts cropping. Only recount tokens once enough complete
+        # rounds have been removed to fall below the round warning threshold.
+        while len(self) > 1:
+            item = self.pop(1)
+            archiver.append(item)
+            if item.role == "assistant":
+                rounds -= 1
+            elif len(self) > 1:
+                continue
+            if not rounds_reached(warn_rounds) and await count_tokens() < warn_length:
+                return archiver, 2
 
-            if cycle >= 100:
-                sync_messenger(f"Session cropper hit extreme fragmentation.\nSelf dump: {str(self)}\nArchiver dump: {str(archiver)}\nBreaking loop and trying to continue", tracker_id=self.fsc.tracker_id, type=MsgType.WARN)
-                break
-
-        # Now finished cropping
-        return archiver, initial_stat
+        # The system prompt cannot be archived. Keep the history intact on failure.
+        self[1:1] = archiver[1:]
+        raise MaicaDbError(f"System prompt alone reaches the session warning threshold of {warn_length} tokens")
 
     
     async def wrapped_save(self) -> Literal[0, 1, 2]:
         """V1 comtatible behavior."""
         archiver, stat = await self.crop_length()
         await self.to_db()
-        if len(archiver):
+        if len(archiver) > 1:
             await archiver.to_partial_archive()
         return stat

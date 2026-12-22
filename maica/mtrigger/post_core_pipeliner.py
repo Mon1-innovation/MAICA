@@ -80,17 +80,22 @@ async def post_core_pipelines(
 
             await session.to_db()
 
+            basic = fsc.maica_settings.basic
+            limits = f"{basic.session_len_limit} tokens"
+            if basic.session_rnds_limit != -1:
+                limits += f" or {basic.session_rnds_limit} rounds"
+
             match stat:
                 case 2:
                     await fsc.messenger(
                         'maica_history_sliced',
-                        f"Session exceeded {fsc.maica_settings.basic.session_len_limit} characters and sliced",
+                        f"Session history was trimmed after reaching the limit of {limits}",
                         204,
                     )
                 case 1:
                     await fsc.messenger(
                         'maica_history_slice_hint',
-                        f"Session exceeded {fsc.maica_settings.basic.session_len_limit * get_slice_threshold()} characters, will slice at {fsc.maica_settings.basic.session_len_limit}",
+                        f"Session reached a warning threshold. History will be trimmed at {limits}",
                         200,
                         no_print=True,
                     )

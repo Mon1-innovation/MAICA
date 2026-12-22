@@ -1,7 +1,25 @@
 import pytest
+from pydantic import ValidationError
 
 from maica.maica_utils.setting_utils import MaicaSettings
 from maica.maica_utils.maica_utils import MaicaPermissionError
+
+
+def test_session_round_limit_defaults_and_updates() -> None:
+    settings = MaicaSettings()
+    assert settings.basic.model_dump()["session_rnds_limit"] == 24
+
+    for limit in (10, 60, -1):
+        assert settings.update_settings(session_rnds_limit=limit) == 1
+        assert settings.basic.session_rnds_limit == limit
+
+    for limit in (-2, 0, 9, 61, 10.5):
+        with pytest.raises(ValidationError):
+            settings.update_settings(session_rnds_limit=limit)
+        assert settings.basic.session_rnds_limit == -1
+
+    settings.soft_reset()
+    assert settings.basic.session_rnds_limit == 24
 
 
 def test_verification_properties_are_backed_by_none_private_values() -> None:

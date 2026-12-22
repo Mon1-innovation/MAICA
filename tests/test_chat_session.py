@@ -1,14 +1,117 @@
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
 
 from maica.maica_utils import (
     BilingualText,
     FullSocketsContainer,
+    G,
+    MaicaDbError,
     MaicaSession,
     MaicaSessionItem,
     replace_prompt_placeholders,
 )
 from maica.mfocus.pre_core_pipeliner import pre_core_pipelines
+
+
+def make_session(rounds: int) -> MaicaSession:
+    session = MaicaSession(1, FullSocketsContainer())
+    session.prim_key_id = 42
+    session.sanitize()
+    session[0].context.memory_concl = "Earlier conversation"
+    for i in range(rounds):
+        session.append(MaicaSessionItem("user", "x", target_lang="zh"))
+        session.append(MaicaSessionItem("assistant", f"reply {i}"))
+    return session
+
+
+@pytest.mark.parametrize(("rounds", "limit", "status", "kept"), [
+    (15, 24, 0, 15),
+    (16, 24, 1, 16),
+    (23, 24, 1, 23),
+    (24, 24, 2, 15),
+    (120, 24, 2, 15),
+    (10, 10, 2, 5),
+    (24, -1, 0, 24),
+])
+def test_crop_counts_completed_rounds_and_archives_oldest_first(monkeypatch, rounds, limit, status, kept):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+    session = make_session(rounds)
+    session.fsc.maica_settings.basic.session_rnds_limit = limit
+    session.insert(2, MaicaSessionItem("misc", preserved={"role": "tool", "content": "result"}))
+    original = session[:]
+
+    archive, actual = asyncio.run(session.crop_length())
+
+    assert actual == status
+    assert session[0] is original[0]
+    assert archive.prim_key_id == session.prim_key_id
+    assert archive[0].context.memory_concl == "Earlier conversation"
+    assert archive[1:] + session[1:] == original[1:]
+    if status == 2:
+        assert archive[-1].role == "assistant"
+        assert session[1:] == original[-2 * kept:]
+    else:
+        assert len(archive) == 1
+
+
+@pytest.mark.parametrize(("sizes", "round_limit", "status", "kept"), [
+    ([500], 12, 1, 1),                     # Length warning only
+    ([1] * 6, 12, 1, 6),                   # Round warning only
+    ([993] + [1] * 7, 12, 2, 5),           # Length triggers, rounds require more trimming
+    ([1] * 7 + [100] * 5, 12, 2, 4),       # Rounds trigger, length still at warning
+    ([100] * 12, 12, 2, 4),                # Both trigger
+    ([993] + [1] * 7, -1, 2, 7),           # Only length is enabled
+])
+def test_crop_stops_below_both_warning_thresholds(monkeypatch, sizes, round_limit, status, kept):
+    async def tokenize(url, *, method, carriage):
+        return {"count": sum(len(m["content"]) for m in carriage["messages"] if m["role"] == "user")}
+
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "1")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "1/2")
+    monkeypatch.setattr("maica.maica_utils.chat_session.dld_json", tokenize)
+    session = make_session(len(sizes))
+    session.fsc.maica_settings.update_settings(session_len_limit=1000, session_rnds_limit=round_limit)
+    for item, size in zip(session[1::2], sizes):
+        item.content = "x" * size
+    expected = session[-2 * kept:]
+
+    archive, actual = asyncio.run(session.crop_length())
+
+    assert actual == status
+    assert session[1:] == expected
+    assert len(archive) == 1 + 2 * (len(sizes) - kept)
+
+
+def test_crop_cannot_discard_the_system_prompt(monkeypatch):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "1")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "1/2")
+    tokenize = AsyncMock(side_effect=[{"count": 1000}, {"count": 500}])
+    monkeypatch.setattr("maica.maica_utils.chat_session.dld_json", tokenize)
+    session = make_session(1)
+    session.fsc.maica_settings.basic.session_len_limit = 1000
+    original = session[:]
+
+    with pytest.raises(MaicaDbError, match="System prompt alone"):
+        asyncio.run(session.crop_length())
+
+    assert session == original
+
+
+def test_wrapped_save_does_not_create_an_archive_on_warning(monkeypatch):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+    session = make_session(16)
+    session.to_db = AsyncMock()
+    save_archive = AsyncMock()
+    monkeypatch.setattr(MaicaSession, "to_partial_archive", save_archive)
+
+    assert asyncio.run(session.wrapped_save()) == 1
+    session.to_db.assert_awaited_once()
+    save_archive.assert_not_awaited()
 
 
 def test_mfocus_summary_replaces_raw_tool_data_but_keeps_late_prediction():

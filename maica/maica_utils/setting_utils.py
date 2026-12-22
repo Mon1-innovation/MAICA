@@ -173,6 +173,8 @@ class MaicaSettings(BaseModel):
             le=28672,
         )
         """Max session length."""
+        session_rnds_limit: Annotated[int, Field(ge=10, le=60)] | Literal[-1] = 24
+        """Max completed rounds per session, or -1 to disable the round limit."""
 
     class Extra(ConfigurableSettingsModel):
         """Params that aren't that important, but affect MAICA's behavior."""
