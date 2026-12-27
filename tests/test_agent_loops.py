@@ -14,9 +14,9 @@ def message(text):
     return {"type": "message", "content": [{"type": "output_text", "text": text}]}
 
 
-def tool_call(name, arguments="{}"):
+def tool_call(name, arguments="{}", *, call_id=None):
     return {
-        "type": "function_call", "status": "completed", "call_id": f"call-{name}",
+        "type": "function_call", "status": "completed", "call_id": call_id or f"call-{name}",
         "name": name, "arguments": arguments,
     }
 
@@ -112,6 +112,44 @@ def test_agents_preserve_tool_results_and_termination(kind, disable_loop, finish
     if not disable_loop:
         assert any(item.get("type") == "function_call_output" for item in requests[1]["input"])
         assert ("stopping_tool" if finish_with_tool else "no_tool_calls") in events[-1][1]
+
+
+@pytest.mark.parametrize("kind", ["mfocus", "mtrigger"])
+@pytest.mark.parametrize("arguments, accepted", [
+    ([{"value": i} for i in range(7)], 5),
+    ([{"a": 1, "b": 2}, {}, {"a": 1, "b": 2}, {"b": 2, "a": 1}, {"value": 3}], 3),
+])
+def test_agents_truncate_parallel_calls_per_round(kind, arguments, accepted, monkeypatch):
+    action = "time_acquire" if kind == "mfocus" else "test_action"
+    calls = [tool_call(action, args, call_id=f"call-{i}") for i, args in enumerate(arguments)]
+    # The last accepted call can be repeated in a new round.
+    next_call = tool_call(action, arguments[accepted - 1], call_id="next")
+    pipeline, requests, events = make_pipeline(kind, [calls, [next_call], []], monkeypatch)
+
+    asyncio.run(pipeline._query_response())
+
+    assert len(requests) == 3
+    expected_ids = [call["call_id"] for call in calls[:accepted]] + ["next"]
+    for item_type in ("function_call", "function_call_output"):
+        assert [item["call_id"] for item in requests[2]["input"] if item.get("type") == item_type] == expected_ids
+    if kind == "mtrigger":
+        assert [event[1]["arguments"] for event in events if event[0] == "maica_mtrigger_trigger"] == (
+            arguments[:accepted] + [next_call["arguments"]]
+        )
+
+
+@pytest.mark.parametrize("kind", ["mfocus", "mtrigger"])
+def test_agents_accept_stopping_tool_at_parallel_limit(kind, monkeypatch):
+    action = "time_acquire" if kind == "mfocus" else "test_action"
+    calls = [tool_call(action, {"value": i}, call_id=f"call-{i}") for i in range(3)]
+    # Different tools with the same empty arguments are distinct calls.
+    calls.extend([tool_call(action), tool_call("agent_finished")])
+    pipeline, requests, events = make_pipeline(kind, [calls], monkeypatch, disable_loop=True)
+
+    asyncio.run(pipeline._query_response())
+
+    assert len(requests) == 1
+    assert "stopping_tool" in events[-1][1]
 
 
 @pytest.mark.parametrize("kind", ["mfocus", "mtrigger"])

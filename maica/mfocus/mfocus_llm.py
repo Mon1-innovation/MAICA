@@ -8,6 +8,7 @@ from typing import *
 from .agent_modules import AgentTools
 from maica.mtools import providers
 from maica.maica_utils import *
+from maica.maica_utils.llm_utils import MAX_PARALLEL_TOOL_CALLS
 
 type _JSCType = Literal["string", "number", "integer", "object", "array", "boolean", "null"]
 type JSCType = List[_JSCType] | _JSCType
@@ -455,16 +456,17 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
                     self.mf_session.append(maica_tool_response)
 
             call_tasks = []
+            previous_call = None
             async for tool_call in a_tool_calls:
-                
-                call_tasks.append(
-                    asyncio.create_task(
-                        make_call(tool_call)
-                    )
-                )
-
-                if conversation_rnd_end:
+                if (
+                    conversation_rnd_end
+                    or len(call_tasks) >= MAX_PARALLEL_TOOL_CALLS
+                    or tool_call.repeats(previous_call)
+                ):
                     break
+
+                previous_call = tool_call
+                call_tasks.append(asyncio.create_task(make_call(tool_call)))
 
             # Might be leftover a_content, since the model is not guaranteed to call tools on tool_choice == auto
             if a_content:

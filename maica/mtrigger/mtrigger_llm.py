@@ -8,6 +8,7 @@ from typing import *
 from pydantic import BaseModel, Field
 from maica.maica_utils.gcm import GenCorrectionModel
 from maica.maica_utils import *
+from maica.maica_utils.llm_utils import MAX_PARALLEL_TOOL_CALLS
 
 _Bt = BilingualText
 _Wt = WrappedOpenAITool
@@ -250,16 +251,17 @@ Do not use any tool more than once.\
                     self.mt_session.append(maica_tool_response)
 
             call_tasks = []
+            previous_call = None
             async for tool_call in a_tool_calls:
-                
-                call_tasks.append(
-                    asyncio.create_task(
-                        make_call(tool_call)
-                    )
-                )
-
-                if conversation_rnd_end:
+                if (
+                    conversation_rnd_end
+                    or len(call_tasks) >= MAX_PARALLEL_TOOL_CALLS
+                    or tool_call.repeats(previous_call)
+                ):
                     break
+
+                previous_call = tool_call
+                call_tasks.append(asyncio.create_task(make_call(tool_call)))
 
             # Might be leftover a_content, since the model is not guaranteed to call tools on tool_choice == auto
             if a_content:

@@ -16,6 +16,8 @@ from .connection_utils import AiConnectionManager
 from .maica_utils import *
 from .stream_buffer import StreamBuffer
 
+MAX_PARALLEL_TOOL_CALLS = 5
+
 class ToolCall(BaseModel):
     type: str = "function_call"
     call_id: str
@@ -36,6 +38,10 @@ class ToolCall(BaseModel):
 
         return data
     
+    def repeats(self, previous: Optional["ToolCall"]) -> bool:
+        """Compare consecutive calls independently of their provider-assigned IDs."""
+        return previous is not None and self.name == previous.name and self.arguments == previous.arguments
+
     def openai_dump(self):
         dumped = self.model_dump()
         arguments = dumped.get("arguments")
