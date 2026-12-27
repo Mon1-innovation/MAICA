@@ -264,6 +264,11 @@ def test_config_validation_is_offline_and_reports_invalid_values(monkeypatch) ->
 
     maica_starter.validate_config()
 
+    values["MAICA_MFOCUS_VLM"] = "2"
+    with pytest.raises(RuntimeError, match="MAICA_MFOCUS_VLM must be 0 or 1"):
+        maica_starter.validate_config()
+    values["MAICA_MFOCUS_VLM"] = "0"
+
     values["MAICA_SESSION_SLICE_KEPT"] = "1"
     with pytest.raises(RuntimeError, match="MAICA_SESSION_SLICE_KEPT"):
         maica_starter.validate_config()

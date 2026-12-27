@@ -302,10 +302,8 @@ class MaicaSettings(BaseModel):
             content: Optional[str] = None
 
         class MVista(ConfigurableSettingsModel):
-            mv_imgs: Optional[list] = Field(
-                default=None,
-                max_length=3,
-            )
+            # Image URLs already checked against KEEP_MVISTA by WsQueryConfig, don't limit here
+            mv_imgs: list[str] | None = None
             """List of MVista images urls."""
 
         class Common(ConfigurableSettingsModel):

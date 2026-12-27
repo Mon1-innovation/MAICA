@@ -22,7 +22,7 @@ agent_tools = (
     'event_acquire',
     'persistent_acquire',
     'search_internet',
-    'vista_acquire,'
+    'vista_acquire',
 )
 
 
@@ -80,10 +80,7 @@ class AgentTools():
         mark_true = False
 
         def __bool__(self):
-            if self.mark_true:
-                return True
-            else:
-                return super().__bool__()
+            return self.mark_true or len(self) > 0
 
     def __init__(self, fsc: FullSocketsContainer, sp: SessionPersistent):
         self.fsc = fsc
@@ -502,7 +499,7 @@ class AgentTools():
 
         text = await query_vlm(self.fsc, query, img_list)
 
-        res = self.AgentVistas([text])
+        res = self.AgentVistas([text] if text else [])
         res.target_lang = self.fsc.maica_settings.basic.target_lang
 
         text = res.agent_reparse()

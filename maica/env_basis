@@ -107,6 +107,8 @@ MAICA_RERANKING_EXTRA = '
 '
 # Embedding (RAG) model vector dims
 MAICA_EMBEDDING_DIMS = '4096'
+# Is MFocus model capable of image inputs
+MAICA_MFOCUS_VLM = '1'
 # Wait [] seconds before giving up an OpenAI query or not
 MAICA_OPENAI_TIMEOUT = '90'
 # is /tokenizer endpoint open or not

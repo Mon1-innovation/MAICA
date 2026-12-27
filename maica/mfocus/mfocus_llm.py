@@ -244,8 +244,8 @@ class MfPipeliner():
         session_item: MaicaSessionItem = self.org_session[-1].model_copy()
 
         if self._mfocus_impl_mvista:
-            image_word = " [图片]" if self.settings.basic.target_lang == 'zh' else " [Image]"
-            session_item.content += image_word
+            image_word = " [图片]" if target_lang == 'zh' else " [Image]"
+            session_item.content = to_str(session_item.content, target_lang) + image_word
 
         if not len(self.mf_session):
 
@@ -297,11 +297,6 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
 
         conn = self.fsc.mfocus_conn
         completion_args = {
-            "input": self.mf_session.utilize(
-                manual_prompt=True,
-                # He needs these informations
-                # ignore_additions=True,
-            ),
             "tools": self.tools,
             "stream": True,
 
@@ -498,11 +493,23 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
             )
         ):
 
-            # Include tool calls and outputs appended by the previous round.
+            # Only native MVista can share images directly. Dedicated MVista
+            # supplies its observations through vista_acquire in either case.
+
+            # Human: We want to provide images directly to MFocus model only if
+            # we don't need toolcalling track of vista_acquire, which means
+            # MVista using native impl.
+
+            # In which case, there's no other way MFocus can see this image, and
+            # informations in the image won't be utilized in mf phase.
+
+            # If vista_acquire exists, offering model the image directly makes it
+            # unnecessary to call vista_acquire at all, but we need the track.
+            # So don't.
             completion_args["input"] = self.mf_session.utilize(
+                text_only=None if G.A.MFOCUS_VLM == "1" else True,
                 manual_prompt=True,
-                # Additions have been added once, so stop adding another time
-                ignore_additions=True,
+                ignore_additions=tools_looped_rnds > 0,
             )
             async with llm_request(conn, **completion_args) as (task, a_reasoning, a_content, a_tool_calls):
                 tool_call_count = await tools_loop(a_tool_calls, a_reasoning, a_content)

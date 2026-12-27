@@ -127,23 +127,17 @@ class MaicaSessionItem(BaseModel):
             d = {"role": self.role}
             content = to_str(self.content, target_lang)
 
-            if (
-                (
-                    is_mcore_vl()
-                    and text_only is not True
-                ) or
-                text_only is False
-            ):
-                if image_urls := self.context.image_urls:
-                    content = [
-                        {"type": "input_text", "text": content}
-                    ]
-                    for url in image_urls:
-                        content.append({
-                            "type": "input_image",
-                            "image_url": url,
-                            "detail": "auto",
-                        })
+            include_images = is_mcore_vl() if text_only is None else not text_only
+            if include_images and self.context.image_urls:
+                content = [
+                    {"type": "input_text", "text": content}
+                ]
+                for url in self.context.image_urls:
+                    content.append({
+                        "type": "input_image",
+                        "image_url": url,
+                        "detail": "auto",
+                    })
 
             d["content"] = content
             return d
@@ -431,14 +425,23 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
         else:
             self.sanitize()
 
-        # Filter all embedded images here
-        length = len(self)
-        utilized = [
-            j.utilize(text_only = i < length - 1)
-            for i, j in enumerate(self)
-        ]
+        # Tool calls and outputs still belong to the current turn. Only the
+        # current user message can use the caller's image policy.
 
-        return utilized
+        # Human: He means that with trailing tool callings in the session, we
+        # should still consider the "last user input" as last input and keep
+        # images of which. Exactly what we missed out.
+        current = len(self) - 1
+        while (
+            current > 0
+            and self[current].role == "misc"
+            and self[current].preserved.get("type") in ("function_call", "tool_call", "function", "function_call_output")
+        ):
+            current -= 1
+        return [
+            item.utilize(text_only=text_only if i == current and item.role == "user" else True)
+            for i, item in enumerate(self)
+        ]
 
     
     async def to_partial_archive(self):

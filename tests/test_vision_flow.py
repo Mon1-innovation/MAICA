@@ -1,5 +1,6 @@
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -13,6 +14,7 @@ from maica.maica_utils import (
     WsQueryConfig,
 )
 from maica.maica_ws import WsCoroutine
+from maica.mfocus.agent_modules import AgentTools
 from maica.mfocus.mfocus_llm import MfPipeliner
 from maica.mtools.mvista.explain_image import query_vlm
 
@@ -223,3 +225,134 @@ def test_native_vision_without_images_keeps_plain_text(monkeypatch) -> None:
     item = MaicaSessionItem("user", "hello")
 
     assert item.utilize() == {"role": "user", "content": "hello"}
+
+
+@pytest.mark.parametrize("call_type", ["function_call", "tool_call", "function"])
+def test_only_the_current_turn_keeps_images_during_tool_calls(monkeypatch, call_type) -> None:
+    _configure_native_vision(monkeypatch)
+    session = MaicaSession()
+    session.extend([
+        MaicaSessionItem("user", "describe", context={"image_urls": [IMAGE_URL]}),
+        MaicaSessionItem(preserved={"type": call_type, "call_id": "c1"}),
+        MaicaSessionItem(preserved={"type": "function_call_output", "call_id": "c1", "output": "ok"}),
+    ])
+    assert session.utilize()[1] == _expected_user_input("describe")
+    assert session.utilize(text_only=True)[1]["content"] == "describe"
+
+    session.append(MaicaSessionItem("assistant", "reply"))
+    assert session.utilize()[1]["content"] == "describe"
+    session.append(MaicaSessionItem("user", "next"))
+    assert session.utilize(text_only=False)[1]["content"] == "describe"
+
+
+def test_vision_count_follows_configured_limit(monkeypatch) -> None:
+    _configure_native_vision(monkeypatch)
+    monkeypatch.setattr(G.A, "KEEP_MVISTA", "4")
+    worker, _ = _make_worker()
+    urls = [f"https://images.example/{i}.jpg" for i in range(4)]
+    query = {"type": "query", "chat_session": 0, "query": "describe"}
+    config = WsQueryConfig.model_validate({**query, "vision": urls})
+    session = MaicaSession()
+    worker._prepare_user_query(session, config)
+
+    assert [part["image_url"] for part in session.utilize()[-1]["content"][1:]] == urls
+    with pytest.raises(MaicaInputWarning, match="At most 4 images"):
+        WsQueryConfig.model_validate({**query, "vision": [*urls, IMAGE_URL]})
+
+
+def test_bypassing_mfocus_only_disables_dedicated_vision(monkeypatch) -> None:
+    _configure_native_vision(monkeypatch)
+    worker, fsc = _make_worker()
+    fsc.maica_settings.temp.common.bypass_mf = True
+    config = WsQueryConfig.model_validate({
+        "type": "query", "chat_session": 0, "query": "describe", "vision": IMAGE_URL,
+    })
+    item, _ = worker._prepare_user_query(MaicaSession(), config)
+    assert item.context.image_urls == [IMAGE_URL]
+
+    monkeypatch.setattr(G.A, "MVISTA_CHOICE", "dedicated")
+    fsc.mvista_conn = object()
+    item, _ = worker._prepare_user_query(MaicaSession(), config)
+    assert item.context.image_urls == []
+    assert fsc.maica_settings.temp.mvista.mv_imgs is None
+
+
+@pytest.mark.parametrize("mode", ["native", "dedicated", "disabled"])
+@pytest.mark.parametrize("vlm", ["0", "1"])
+def test_mfocus_images_across_tool_rounds(monkeypatch, mode, vlm) -> None:
+    _configure_native_vision(monkeypatch)
+    monkeypatch.setattr(G.A, "MFOCUS_VLM", vlm)
+    monkeypatch.setattr(G.A, "OPENAI_TIMEOUT", "0")
+    monkeypatch.setattr(G.A, "PROMPT_EKP", "{known_info}")
+    worker, fsc = _make_worker()
+    fsc.maica_settings.basic.target_lang = "en"
+    fsc.maica_settings.extra.mf_context_rnds = 1
+    fsc.maica_settings.extra.mf_disable_loop = False
+    fsc.messenger = AsyncMock()
+    if mode == "dedicated":
+        monkeypatch.setattr(G.A, "MVISTA_ADDR", "https://vision.example/v1")
+        fsc.mvista_conn = SimpleNamespace(
+            make_completion=AsyncMock(return_value=SimpleNamespace(output_text='{"reply":"a rose"}')),
+        )
+    elif mode == "disabled":
+        monkeypatch.setattr(G.A, "MVISTA_ADDR", "")
+
+    # Capture the arguments at responses.create, including the request after a tool call.
+    tool_call = {
+        "type": "function_call", "call_id": "call-1", "status": "completed",
+        "name": "vista_acquire" if mode == "dedicated" else "time_acquire",
+        "arguments": '{"query":"describe"}' if mode == "dedicated" else "{}",
+    }
+    create = AsyncMock(side_effect=[SimpleNamespace(output=[tool_call]), SimpleNamespace(output=[])])
+    fsc.mfocus_conn = AiConnectionManager("key", "https://focus.example/v1")
+    fsc.mfocus_conn.model_actual = "focus"
+    fsc.mfocus_conn.client = SimpleNamespace(responses=SimpleNamespace(create=create))
+    monkeypatch.setattr(AgentTools, "time_acquire", AsyncMock(return_value=("09:00", True)))
+
+    session = MaicaSession()
+    session.extend([
+        MaicaSessionItem("user", "previous", context={"image_urls": ["https://images.example/old.jpg"]}),
+        MaicaSessionItem("assistant", "ok"),
+    ])
+    config = WsQueryConfig.model_validate({
+        "type": "query", "chat_session": 0, "query": "describe", "vision": IMAGE_URL,
+    })
+    user, _ = worker._prepare_user_query(session, config)
+    assert user.context.image_urls == ([] if mode == "disabled" else [IMAGE_URL])
+    user.context.known_info["test"] = "known fact"
+    _, results = asyncio.run(MfPipeliner(session, fsc, SimpleNamespace()).run_mf_pipeline())
+
+    plain = {"role": "user", "content": "describe"}
+    expected = plain
+    if mode == "native" and vlm == "1":
+        expected = _expected_user_input("describe")
+    elif mode == "dedicated":
+        expected = {"role": "user", "content": "describe [Image]"}
+        assert fsc.mvista_conn.make_completion.await_args.kwargs["input"][-1] == _expected_user_input("describe")
+        assert "a rose" in results["vista_acquire"]
+
+    assert create.await_count == 2
+    for call in create.await_args_list:
+        request = call.kwargs
+        assert request["instructions"].count("known fact") == 1
+        assert any(t["name"] == "vista_acquire" for t in request["tools"]) == (mode == "dedicated")
+        assert request["input"][:3] == [
+            {"role": "user", "content": "previous"}, {"role": "assistant", "content": "ok"}, expected,
+        ]
+    output = create.await_args.kwargs["input"][-1]
+    assert output["type"] == "function_call_output"
+    assert isinstance(output["output"], str)
+    if mode == "dedicated":
+        assert "a rose" in output["output"]
+        assert IMAGE_URL not in output["output"]
+    assert session.utilize(text_only=True)[-1] == plain
+    assert session.utilize()[-1] == (_expected_user_input("describe") if mode == "native" else plain)
+
+
+def test_vista_acquire_handles_null_observation(monkeypatch) -> None:
+    _, fsc = _make_worker()
+    fsc.maica_settings.temp.mvista.mv_imgs = [IMAGE_URL]
+    monkeypatch.setattr("maica.mfocus.agent_modules.query_vlm", AsyncMock(return_value=None))
+    text, observations = asyncio.run(AgentTools(fsc, SimpleNamespace()).vista_acquire())
+    assert text == "没有图片与问题相关."
+    assert not observations

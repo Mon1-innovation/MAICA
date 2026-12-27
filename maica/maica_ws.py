@@ -251,8 +251,12 @@ class WsCoroutine(NoWsCoroutine):
                 self.settings.temp.common.update(ws_config.postmail)
                 str_query = (ws_config.postmail.header or "") + ws_config.postmail.content
 
-        vision_urls = ws_config.vision.root if ws_config.vision else None
-        self.settings.temp.mvista.mv_imgs = vision_urls
+        # Only keep attachments that can be consumed by this request.
+        vision = ws_config.vision
+        if vision and (is_mcore_vl() or (self.fsc.mvista_conn and self.settings.use_mf_now)):
+            self.settings.temp.mvista.mv_imgs = vision.root
+        else:
+            self.settings.temp.mvista.mv_imgs = None
 
         user_query.context_from_fsc(self.fsc)
 
