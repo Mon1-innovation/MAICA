@@ -34,7 +34,7 @@ async def query_vlm(fsc: FullSocketsContainer, query: str, img_list: list[str]):
 """\
 You will recieve one or several images and a query.
 According to the images, answer briefly and objectively in a concise natural sentence.
-If none of the images is relevant with query, you can output null.\
+If none of the images is relevant with query, you can return null.\
 """
         )
     )

@@ -19,8 +19,36 @@ from .db_bound_obj import DbBoundObject
 from .database_utils import *
 from .database_models import *
 from .emotions import *
+from .talk_split import TalkSplitV2
 
 _Bt = BilingualText
+
+# Match crop_length's default estimate of three UTF-8 bytes per token. The
+# byte cap also covers mixed text and CJK output in auto mode.
+_MEMORY_ZH_CHARS = 350
+_MEMORY_EN_CHARS = 1000
+_MEMORY_MAX_BYTES = 3 * _MEMORY_ZH_CHARS
+
+
+def memory_concl_char_limit(target_lang: TargetLangType | None) -> int:
+    return _MEMORY_ZH_CHARS if target_lang == "zh" else _MEMORY_EN_CHARS
+
+
+def limit_memory_concl(text: str, target_lang: TargetLangType | None) -> str:
+    """Does just what TalkSplitV2 does. Mostly."""
+    max_chars = memory_concl_char_limit(target_lang)
+    prefix = TalkSplitV2.truncate(text, max_chars, _MEMORY_MAX_BYTES)
+    if len(prefix) == len(text):
+        return text
+
+    # Pretty unlikely to happen, but gpt made a prevention
+    for marker in ("{player_name}", "[player]"):
+        start = prefix.rfind(marker[0])
+        if start >= 0 and start + len(marker) > len(prefix) and text.startswith(marker, start):
+            return prefix[:start].rstrip()
+    return prefix.rstrip()
+
+
 class MaicaSessionItem(BaseModel):
     """Element of MaicaSession."""
 
@@ -307,7 +335,7 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
                     G.A.PROMPT_EMP,
                     G.A.PROMPT_AMP,
                 )
-                format_kvs['memory_concl'] = '\n' + prompt_context.memory_concl
+                format_kvs['memory_concl'] = prompt_context.memory_concl
 
             # Add generic help
             # We do not want to add for mfocus, it's kinda useless, so judge by manual_prompt
@@ -355,17 +383,17 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
             )
             format_kvs["player_nickname"] = nickname_text if curr_context.apply_nickname else ""
 
-            for k, v in format_kvs.items():
-                format_kvs[k] = to_str(v, target_lang)
-
         pname_format_kvs = {"player_name": curr_context.player_name}
 
-        prompt = prompt.to_str(target_lang)
+        # Resolve names inside additions before insertion so old summaries and
+        # names longer than the placeholder also respect the memory limit.
+        for k, v in format_kvs.items():
+            value = replace_prompt_placeholders(to_str(v, target_lang), pname_format_kvs)
+            if k == "memory_concl":
+                value = '\n' + limit_memory_concl(value, target_lang)
+            format_kvs[k] = value
 
-        # First handle info
-        prompt = replace_prompt_placeholders(prompt, format_kvs)
-        # Then handle names, to include name in info
-        prompt = replace_prompt_placeholders(prompt, pname_format_kvs)
+        prompt = replace_prompt_placeholders(prompt.to_str(target_lang), format_kvs | pname_format_kvs)
 
         # Then inject
         # Note that system prompt item should not be modified from external

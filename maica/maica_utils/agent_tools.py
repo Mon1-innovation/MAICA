@@ -192,7 +192,7 @@ class SwitchTrigger(BaseTrigger):
                     ["string", "null"],
                     _Bt(
                         f"根据用户的要求, 从以下{self.item_name.zh}中选出最合适的一项. 如果没有任何一项合适, 则回答null.",
-                        f"According to user's request, choose the most proper {self.item_name.en} from the following list. Output null if none of them is proper.",
+                        f"According to user's request, choose the most proper {self.item_name.en} from the following list. Return null if none of them is proper.",
                     ),
                     enum=self.choices + [None],
                 )
@@ -204,7 +204,7 @@ class SwitchTrigger(BaseTrigger):
                         ["string", "null"],
                         _Bt(
                             f"若你在choice中选择了null, 你需要回答最合适, 但上面未列出的{self.item_name.zh}. 否则回答null.",
-                            f"If you chose null in the choice section, you should provide the most proper {self.item_name.en} not listed above. Otherwise output null.",
+                            f"If you chose null in the choice section, you should provide the most proper {self.item_name.en} not listed above. Otherwise return null.",
                         )
                     )
                 )
@@ -260,7 +260,7 @@ class MeterTrigger(BaseTrigger):
                     ["number", "null"],
                     _Bt(
                         f"根据用户的要求, 为{self.item_name.zh}选择一个合适的值. 如果合适的值不存在, 则回答null.",
-                        f"According to user's request, choose a proper value for {self.item_name.en}. Output null if the proper value does not exist.",
+                        f"According to user's request, choose a proper value for {self.item_name.en}. Return null if the proper value does not exist.",
                     ),
                     minimum=lower,
                     maximum=upper,

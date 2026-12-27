@@ -75,7 +75,7 @@ async def internet_search(
 """\
 You will recieve some information from the Internet and a question.
 Conclude information related with query briefly in a natural sentence, while keeping it concise and useful, then output.
-If none of the information is relevant with query, you can output null.\
+If none of the information is relevant with query, you can return null.\
 """
                 )
             )
@@ -109,7 +109,7 @@ If none of the information is relevant with query, you can output null.\
 """\
 You will recieve a question.
 Search Internet with tool and conclude the results briefly in a natural sentence, keep it concise and useful, then output.
-If none of the results is relevant with query, you can output null.\
+If none of the results is relevant with query, you can return null.\
 """
             )
         )
