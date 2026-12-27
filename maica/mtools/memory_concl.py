@@ -37,7 +37,7 @@ async def memory_concl(arc_session: MaicaSession, fsc: FullSocketsContainer):
 
     class MemoryConclusionResult(GenCorrectionModel):
         conclusion: Optional[str] = Field(
-            description="你的总结, 一般应在300字以内." if target_lang == 'zh' else "Your conclusion, normally below 150 words."
+            description="你的总结, 应在300字以内." if target_lang == 'zh' else "Your conclusion, must below 150 words."
         )
         _default_resp = {
             "conclusion": None,
@@ -48,13 +48,13 @@ async def memory_concl(arc_session: MaicaSession, fsc: FullSocketsContainer):
         agents_md() + _Bt(
             """\
 你接下来会收到一段对话. 请对这段对话作出简明客观的总结, 以类似'在此前的对话中'的方式开头.
-如果对话包含更早以前的总结, 可根据实际情况, 选择性地保留信息.
+如果对话包含更早以前的总结, 根据实际情况, 选择性地保留和丢弃. 总共不要超过300字.
 如果对话包含错乱, 异常或难以理解的内容, 可忽略对应的部分.
 如果对话最终缺少可以总结的内容, 你可以输出null.\
 """,
 """\
 You will recieve rounds of conversation. Please make a concise and objective conclusion about the conversation, begin with expression like 'In prior conversations'.
-If the conversation includes an earlier conclusion, you can selectively inherit information according to the actual situation.
+If the conversation includes an earlier conclusion, inherit and discard information selectively according to the actual situation. Do not exceed 150 words in total.
 If the conversation has corrupted, malformed or incomprehensible parts, you can ignore them.
 If the conversation lacks content to conclude finally, you can output null.\
 """
