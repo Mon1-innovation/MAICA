@@ -104,3 +104,4 @@ v1.3.005.rc4: 改进辅助模型引导体系, emb dims测试和备注, bump一�
 v1.3.005.rc5: 添加了搜索effort参数, 降本增效
 v1.3.005: 添加了session_rnds_limit参数, 一些文档调整
 v1.3.005.post1: 添加一些稳定性限制, 提示词调整
+v1.3.005.post2: MVista相关的遗留问题修复, 添加MAICA_MFOCUS_VLM
