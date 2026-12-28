@@ -223,6 +223,7 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
         "mt_context_rnds": 0,
         "tz": null,
         "gen_quality_chk": false,
+        "trim_quality_chk": true,
         "mf_disable_loop": true,
         "mt_disable_loop": true,
         "gen_enforce_lang": true,
@@ -283,11 +284,12 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
 
 * session_rnds_limit: 会话保留的最大轮数. 范围10-60或-1(禁用).
 
-    * 长度达到限制的 2/3 之后, 每次生成结束会发送警告.
-    * 长度达到限制后, MAICA会裁剪其中较早的部分, 直至少于限制的 2/3 .
+    * 轮数达到限制的 2/3 之后, 每次生成结束会发送警告.
+    * 轮数达到限制后, MAICA会裁剪其中较早的部分, 直至少于限制的 2/3 .
     * 过大或过小的值可能导致表现和性能问题.
 
-> session_len_limit 和 session_rnds_limit 存在共同限制. 当任意一项达到限制后, 裁剪会使剩余长度离开二者限制阈值.
+> 会话长度或轮数达到任一上限时, MAICA会裁剪至两者均低于警告阈值.
+> trim_quality_chk启用时, 判定质量不佳的会话触发裁剪时改为裁剪至空.
 
 ### 高级设置:
 
@@ -301,7 +303,7 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
     + 模型能理解自身昵称, 即使其与"莫妮卡"可能完全无关.
     - 更容易发生表现离群和混乱.
 
-* prompt_allow_nickname: 实验性功能, 在prompt中允许模型生成[player_nickname]占位符.
+* prompt_allow_nickname: 在prompt中允许模型生成[player_nickname]占位符.
 
     + 更符合MAS的对话风格.
     - 需要一些额外的前端设计.
@@ -313,7 +315,7 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
     - 表现十分依赖辅助模型的指令服从能力, 容易起反作用.
     - 启用时一般会无效化mf_const_tools.
 
-* mf_sf_access_impl: 实验性功能, 从设定集(存档)中快速提取信息的方式, 并替代传统MFocus实现.
+* mf_sf_access_impl: 从设定集(存档)中快速提取信息的方式, 并替代传统MFocus实现.
 
     * 0: (传统)纯LLM实现.
     * 1: RAG+Reranker实现.
@@ -325,7 +327,7 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
     - 精度显著低于传统实现, 考验核心模型的抗干扰能力.
     - 如果后端没有实现对应的可选要求, 会回退到0.
 
-* mf_const_sf_access: 实验性功能, 即使MFocus未调用信息提取, 也提供信息提取的结果.
+* mf_const_sf_access: 即使MFocus未调用信息提取, 也提供信息提取的结果.
 
     * 0: (传统)仅MFocus工具.
     * 1: 预检索+工具.
@@ -356,7 +358,7 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
     + 从原理上缓解MTrigger失步问题.
     - 在少数情况下对语言的自然性产生破坏.
 
-* memory_concl_arc: 实验性功能, 在session归档/清除时, 生成记忆概要用于保留有效信息.
+* memory_concl_arc: 在session归档/清除时, 生成记忆概要用于保留有效信息.
 
     * 0: 关闭.
     * 1: 仅在session超长并自动裁剪时轮转概要.
@@ -381,11 +383,17 @@ MAICA长连接使用websocket协议, 其允许客户端与服务端全双工地�
     + 改善MTrigger对连贯对话的理解能力.
     - 更容易破坏MTrigger的应答模式.
 
-* gen_quality_chk: 对话长度超过3轮后, 在每轮对话结束时, 要求MNerve介入检查输出合理性.
+* gen_quality_chk: 对话长度达到3轮后, 在每轮对话结束时, 要求MNerve介入检查输出合理性.
 
     + 量化地检测判断会话劣化情况, 以免用户注意不到.
     - 产生额外的MNerve开销.
     - 我觉得...正常人都用不上这种功能才对.
+
+* trim_quality_chk: 实验性功能, 在session超长并自动裁剪时, 由MNerve检查质量并决定是否改为裁剪至空.
+
+    + 避免糟糕的上下文一贯始终, 减少必须手动清理的情况.
+    - 产生额外的MNerve开销, 裁剪操作也会变慢.
+    - MNerve可能判断错误, 也可能导致上下文连贯性下降.
 
 * mf_disable_loop: 禁用MFocus工具链循环以节约时间.
 

@@ -86,6 +86,63 @@ def test_crop_stops_below_both_warning_thresholds(monkeypatch, sizes, round_limi
     assert len(archive) == 1 + 2 * (len(sizes) - kept)
 
 
+@pytest.mark.parametrize(("rounds", "enabled", "status"), [
+    (15, True, 0),
+    (16, True, 1),
+    (24, False, 2),
+])
+def test_trim_quality_check_skipped_before_limit_or_when_disabled(monkeypatch, rounds, enabled, status):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+    session = make_session(rounds)
+    session.fsc.maica_settings.update_settings(trim_quality_chk=enabled)
+    completion = AsyncMock()
+    session.fsc.mnerve_conn = SimpleNamespace(make_completion=completion)
+
+    _, actual = asyncio.run(session.crop_length())
+
+    assert actual == status
+    completion.assert_not_awaited()
+
+
+@pytest.mark.parametrize(("response", "kept"), [
+    (SimpleNamespace(output_text='{"reasonability":false,"confidence":0.9}'), 0),
+    (SimpleNamespace(output_text='{"reasonability":true,"confidence":0.9}'), 1),
+    (SimpleNamespace(output_text="invalid"), 1),
+])
+def test_length_trim_checks_even_short_conversations(monkeypatch, response, kept):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "1")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+    tokenize = AsyncMock(side_effect=[{"count": 1000}, {"count": 100}])
+    monkeypatch.setattr("maica.maica_utils.chat_session.dld_json", tokenize)
+    session = make_session(2)
+    session.fsc.maica_settings.update_settings(session_len_limit=1000, session_rnds_limit=-1)
+    completion = AsyncMock(return_value=response)
+    session.fsc.mnerve_conn = SimpleNamespace(make_completion=completion)
+    original = session[:]
+
+    archive, status = asyncio.run(session.crop_length())
+
+    completion.assert_awaited_once()
+    assert status == 2
+    assert len(session) == 1 + 2 * kept
+    assert session[0] is original[0]
+    assert archive[1:] + session[1:] == original[1:]
+
+
+def test_trim_quality_error_propagates_before_cropping(monkeypatch):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+    session = make_session(24)
+    session.fsc.mnerve_conn = SimpleNamespace(make_completion=AsyncMock(side_effect=TimeoutError))
+    original = session[:]
+
+    with pytest.raises(TimeoutError):
+        asyncio.run(session.crop_length())
+
+    assert session == original
+
+
 def test_crop_cannot_discard_the_system_prompt(monkeypatch):
     monkeypatch.setattr(G.A, "CALC_TOKENS", "1")
     monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "1/2")

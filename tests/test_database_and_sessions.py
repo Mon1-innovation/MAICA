@@ -1,5 +1,6 @@
 import asyncio
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import bcrypt
@@ -152,6 +153,60 @@ def test_round_limit_notifies_and_saves_history(monkeypatch, rounds, event, code
                     assert [item["content"] for item in orjson.loads(row.content)] == original[:2 * archived]
                 else:
                     assert row is None
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_degraded_session_archives_and_summarizes_all_rounds(monkeypatch):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+    monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        monkeypatch.setattr(DatabaseUtils, "SessionData", async_sessionmaker(engine, expire_on_commit=False))
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(SqlBaseData.metadata.create_all)
+
+            fsc = FullSocketsContainer()
+            fsc.messenger = AsyncMock()
+            fsc.maica_settings.verification.user_id = 1
+            fsc.maica_settings.temp.chat_session = 1
+            fsc.maica_settings.update_settings(enable_mt=False, gen_quality_chk=True, session_rnds_limit=10)
+            completion = AsyncMock(side_effect=[
+                SimpleNamespace(output_text='{"reasonability":true,"confidence":0.8}'),
+                SimpleNamespace(output_text='{"reasonability":false,"confidence":0.9}'),
+                SimpleNamespace(output_text='{"conclusion":"New summary"}'),
+            ])
+            fsc.mnerve_conn = SimpleNamespace(make_completion=completion)
+            session = MaicaSession(1, fsc)
+            session.sanitize()
+            session[0].context.memory_concl = "Earlier summary"
+            for i in range(10):
+                session.append(MaicaSessionItem("user", f"q{i}", target_lang="zh"))
+                session.append(MaicaSessionItem("assistant", f"a{i}"))
+            turns = [f"{item.role}: {item.content}" for item in session[1:]]
+
+            await post_core_pipelines(session, fsc, None, None)
+
+            recent, full, summary = [call.kwargs["input"][1]["content"] for call in completion.await_args_list]
+            assert recent == "\n".join(turns[-4:])
+            assert full == "\n".join(turns)
+            assert summary == "Earlier summary\n" + full
+            quality, sliced = fsc.messenger.await_args_list
+            assert quality.args == ("maica_quality_status", [True, 0.8], 200)
+            assert sliced.args[0] == "maica_history_sliced"
+
+            saved = MaicaSession(1, fsc)
+            await saved.from_db()
+            assert len(saved) == 1 and saved[0].role == "system"
+            assert saved[0].context.memory_concl == "New summary"
+            async with DatabaseUtils.SessionData() as dbs:
+                row = await dbs.scalar(sqlalchemy.select(SqlCropArchived))
+                assert row.chat_session_id == saved.prim_key_id
+                assert [f"{i['role']}: {i['content']}" for i in orjson.loads(row.content)] == turns
         finally:
             await engine.dispose()
 

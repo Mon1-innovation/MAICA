@@ -207,6 +207,8 @@ class MaicaSettings(BaseModel):
         """Add history rounds for MFocus to understand the conversation."""
         gen_quality_chk: bool = False
         """Check and warn about context quality descalation using MNerve."""
+        trim_quality_chk: bool = True
+        """Check context quality on session trimming to decide keep former or discard all."""
         mf_disable_loop: bool = True
         """Disable MFocus sequential toolcall to save time."""
         mt_disable_loop: bool = True
