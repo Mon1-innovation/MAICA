@@ -8,6 +8,7 @@ from types import *
 from typing import *
 from dataclasses import dataclass, field
 from .maica_utils import *
+from .output_limits import MEMORY_ITEM_LIMIT, OutputLimit
 
 type _JSCType = Literal["string", "number", "integer", "object", "array", "boolean", "null"]
 type JSCType = List[_JSCType] | _JSCType
@@ -32,7 +33,7 @@ class WrappedOpenAIToolProperty():
     """Only if type is number"""
     minLength: Optional[int]=None
     """Only if type is string"""
-    maxLength: Optional[int]=None
+    maxLength: Optional[int | OutputLimit]=None
     """Only if type is string"""
 
     def to_json_schema(self, target_lang: TargetLangType='zh'):
@@ -40,10 +41,14 @@ class WrappedOpenAIToolProperty():
             "type": self.type,
             "description": self.description.to_str(target_lang),
         }
-        for k in ("properties", "items", "enum", "minimum", "maximum", "minLength", "maxLength"):
+        for k in ("properties", "items", "enum", "minimum", "maximum", "minLength"):
             v = getattr(self, k, None)
             if v is not None:
                 inner[k] = v
+        if isinstance(self.maxLength, OutputLimit):
+            inner["maxLength"] = self.maxLength.max_chars(target_lang)
+        elif self.maxLength is not None:
+            inner["maxLength"] = self.maxLength
         return {self.name: inner}
 
 
@@ -205,7 +210,8 @@ class SwitchTrigger(BaseTrigger):
                         _Bt(
                             f"若你在choice中选择了null, 你需要回答最合适, 但上面未列出的{self.item_name.zh}. 否则回答null.",
                             f"If you chose null in the choice section, you should provide the most proper {self.item_name.en} not listed above. Otherwise return null.",
-                        )
+                        ),
+                        maxLength=256,
                     )
                 )
 
@@ -346,7 +352,7 @@ class MemoryTrigger(BaseTrigger):
                         "你需要写入的记忆内容, 保持简洁明确. 请将用户称为{player_name}, 如'{player_name}喜欢吃巧克力'.",
                         "Memory content you want to write, concise and clear. Call user {player_name}, e.g., '{player_name} likes chocolate'.",
                     ),
-                    maxLength=512,
+                    maxLength=MEMORY_ITEM_LIMIT,
                 )
             ]
         )

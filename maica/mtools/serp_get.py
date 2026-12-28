@@ -6,6 +6,7 @@ from typing import *
 from pydantic import BaseModel, Field
 
 from maica.maica_utils.gcm import GenCorrectionModel
+from maica.maica_utils.output_limits import OBSERVATION_LIMIT
 from maica.maica_utils import *
 from . import providers
 
@@ -32,7 +33,7 @@ async def internet_search(
         return res_m, use_effort
 
     class EnetSearchConcl(GenCorrectionModel):
-        conclusion: Optional[str] = Field(
+        conclusion: Optional[Annotated[str, OBSERVATION_LIMIT.schema(target_lang)]] = Field(
             description="你总结出的内容, 应是一个单行自然句." if target_lang == 'zh' else "Your conclusion, should be a single line of nature sentence."
         )
         _default_resp = {
@@ -136,7 +137,7 @@ If none of the results is relevant with query, you can return null.\
         selection_result = EnetSearchConcl.model_validate_json(resp.output_text)
 
         text = selection_result.conclusion
-        return [text] if text else []
+        return [OBSERVATION_LIMIT.truncate(text, target_lang)] if text else []
 
     return results_list
 

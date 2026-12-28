@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -14,11 +15,12 @@ from maica.maica_utils import (
     MaicaSession,
     MaicaSessionItem,
     SessionPersistent,
+    SessionTrigger,
     agents_md,
 )
 from maica.mfocus.agent_modules import AgentTools
 from maica.mfocus.mfocus_llm import MfPipeliner
-from maica.mtools import internet_search, providers
+from maica.mtools import internet_search, providers, query_vlm
 
 
 def test_agent_context_is_optional_and_preserves_names():
@@ -148,6 +150,61 @@ def test_search_tool_offers_three_effort_levels(monkeypatch, lang):
     assert effort["type"] == "string"
     assert effort["enum"] == ["low", "medium", "high"]
     assert all(level in effort["description"] for level in effort["enum"])
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "auto"])
+def test_short_tool_arguments_have_fixed_limits(monkeypatch, lang):
+    monkeypatch.setattr(providers, "get_asearch", lambda: AsyncMock())
+    monkeypatch.setattr(G.A, "MCORE_ADDR", "")
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.basic.target_lang = lang
+    fsc.maica_settings.temp.mvista.mv_imgs = ["https://example.org/image"]
+    fsc.mvista_conn = object()
+    pipeline = MfPipeliner(MaicaSession(), fsc, SessionPersistent(fsc=fsc))
+    pipeline._construct_tools()
+    st = SessionTrigger(fsc=fsc)
+    st.load([{
+        "template": "common_switch_template", "name": "clothes",
+        "exprop": {"item_name": {"zh": "衣服"}, "item_list": ["shirt"], "suggestion": True},
+    }])
+    props = {tool["name"]: tool["parameters"]["properties"] for tool in pipeline.tools + st.form_jsc()}
+    assert props["weather_acquire"]["location"]["maxLength"] == 128
+    assert props["event_acquire"]["dt_str"]["maxLength"] == 32
+    for name in ("persistent_acquire", "search_internet", "vista_acquire"):
+        assert props[name]["query"]["maxLength"] == 256
+    assert props["clothes"]["suggestion"]["maxLength"] == 256
+    assert props["clothes"]["choice"]["enum"] == ["shirt", None]
+
+
+@pytest.mark.parametrize("source", ["serp", "web_search", "vista"])
+@pytest.mark.parametrize(("lang", "limit"), [("zh", 200), ("en", 600), ("auto", 600)])
+def test_observation_limits_allow_local_trimming_and_null(monkeypatch, source, lang, limit):
+    monkeypatch.setattr(G.A, "RESPONSES_SERP", "1" if source == "web_search" else "0")
+    monkeypatch.setattr(G.A, "KEEP_MVISTA", "1")
+    search = AsyncMock(return_value=providers.SerpResults(results=[{"title": "Weather", "description": "Sunny"}]))
+    monkeypatch.setattr(providers, "get_asearch", lambda: search)
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.basic.target_lang = lang
+    complete = AsyncMock()
+    fsc.mnerve_conn = fsc.mvista_conn = SimpleNamespace(make_completion=complete)
+    field = "reply" if source == "vista" else "conclusion"
+
+    def observe(answer):
+        complete.return_value = FakeChatCompletion(json.dumps({field: answer}, ensure_ascii=False))
+        if source == "vista":
+            return asyncio.run(query_vlm(fsc, "describe", ["https://example.org/image"]))
+        results = asyncio.run(internet_search(fsc, "weather"))
+        return results[0] if results else None
+
+    assert observe(None) is None
+    schema = complete.await_args.kwargs["text"]["format"]["schema"]
+    variants = schema["properties"][field]["anyOf"]
+    assert {"type": "string", "maxLength": limit} in variants
+    assert {"type": "null"} in variants
+    assert observe("字" * 1000) == "字" * 200
+    sentence = "a" * (limit - 10) + "."
+    assert observe(sentence + " cut off") == sentence
+    assert observe(sentence + ' "Done!"') == sentence + ' "Done!"'
 
 
 @pytest.mark.parametrize("responses", ["0", "1"])

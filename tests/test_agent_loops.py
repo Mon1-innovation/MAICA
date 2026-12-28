@@ -1,10 +1,11 @@
 import asyncio
 from copy import deepcopy
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-from maica.maica_utils import FullSocketsContainer, MaicaSession, MaicaSessionItem
+from maica.maica_utils import FullSocketsContainer, MaicaSession, MaicaSessionItem, SessionTrigger
 from maica.mfocus.agent_modules import AgentTools
 from maica.mfocus.mfocus_llm import MfPipeliner
 from maica.mtrigger.mtrigger_llm import MtPipeliner
@@ -70,6 +71,39 @@ def make_pipeline(kind, replies, monkeypatch, *, disable_loop=False):
         st = SimpleNamespace(form_jsc=lambda _: [trigger])
         pipeline = MtPipeliner(session, fsc, SimpleNamespace(affection=50), st)
     return pipeline, requests, events
+
+
+@pytest.mark.parametrize(("lang", "limit"), [("zh", 300), ("en", 900), ("auto", 900)])
+def test_mfocus_guidance_uses_the_declared_limit_and_drops_an_incomplete_tail(monkeypatch, lang, limit):
+    summary = "a" * (limit - 20) + "."
+    reply = tool_call("conclude_information", {"conclusion": summary + " unfinished thought"})
+    pipeline, requests, _ = make_pipeline("mfocus", [[reply]], monkeypatch)
+    pipeline.fsc.maica_settings.basic.target_lang = lang
+
+    guidance, _ = asyncio.run(pipeline.run_mf_pipeline())
+
+    tool = next(t for t in requests[0]["tools"] if t["name"] == "conclude_information")
+    assert tool["parameters"]["properties"]["conclusion"]["maxLength"] == limit
+    assert guidance == summary
+
+
+@pytest.mark.parametrize(("lang", "limit"), [("zh", 180), ("en", 512), ("auto", 512)])
+def test_memory_trigger_checks_and_sends_the_same_trimmed_item(monkeypatch, lang, limit):
+    item = "a" * (limit - 8) + "."
+    reply = tool_call("write_memory", {"memory_item": item + " We met"})
+    pipeline, requests, events = make_pipeline("mtrigger", [[reply]], monkeypatch, disable_loop=True)
+    pipeline.fsc.maica_settings.basic.target_lang = lang
+    pipeline.st = SessionTrigger(fsc=pipeline.fsc)
+    pipeline.st.load([{"template": "memory_writeback_template", "name": "write_memory"}])
+    pipeline._memory_undupl = AsyncMock(return_value=True)
+
+    asyncio.run(pipeline.run_mt_pipeline())
+
+    tool = next(t for t in requests[0]["tools"] if t["name"] == "write_memory")
+    assert tool["parameters"]["properties"]["memory_item"]["maxLength"] == limit
+    pipeline._memory_undupl.assert_awaited_once_with(item)
+    sent = [event[1] for event in events if event[0] == "maica_mtrigger_trigger"]
+    assert sent == [{"name": "write_memory", "arguments": {"memory_item": item}}]
 
 
 @pytest.mark.parametrize("kind", ["mfocus", "mtrigger"])

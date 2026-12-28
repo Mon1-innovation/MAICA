@@ -19,34 +19,9 @@ from .db_bound_obj import DbBoundObject
 from .database_utils import *
 from .database_models import *
 from .emotions import *
-from .talk_split import TalkSplitV2
+from .output_limits import MEMORY_CONCL_LIMIT
 
 _Bt = BilingualText
-
-# Match crop_length's default estimate of three UTF-8 bytes per token. The
-# byte cap also covers mixed text and CJK output in auto mode.
-_MEMORY_ZH_CHARS = 350
-_MEMORY_EN_CHARS = 1000
-_MEMORY_MAX_BYTES = 3 * _MEMORY_ZH_CHARS
-
-
-def memory_concl_char_limit(target_lang: TargetLangType | None) -> int:
-    return _MEMORY_ZH_CHARS if target_lang == "zh" else _MEMORY_EN_CHARS
-
-
-def limit_memory_concl(text: str, target_lang: TargetLangType | None) -> str:
-    """Does just what TalkSplitV2 does. Mostly."""
-    max_chars = memory_concl_char_limit(target_lang)
-    prefix = TalkSplitV2.truncate(text, max_chars, _MEMORY_MAX_BYTES)
-    if len(prefix) == len(text):
-        return text
-
-    # Pretty unlikely to happen, but gpt made a prevention
-    for marker in ("{player_name}", "[player]"):
-        start = prefix.rfind(marker[0])
-        if start >= 0 and start + len(marker) > len(prefix) and text.startswith(marker, start):
-            return prefix[:start].rstrip()
-    return prefix.rstrip()
 
 
 class MaicaSessionItem(BaseModel):
@@ -384,7 +359,7 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
         for k, v in format_kvs.items():
             value = replace_prompt_placeholders(to_str(v, target_lang), pname_format_kvs)
             if k == "memory_concl":
-                value = '\n' + limit_memory_concl(value, target_lang)
+                value = '\n' + MEMORY_CONCL_LIMIT.truncate(value, target_lang, generated=False)
             format_kvs[k] = value
 
         prompt = replace_prompt_placeholders(prompt.to_str(target_lang), format_kvs | pname_format_kvs)

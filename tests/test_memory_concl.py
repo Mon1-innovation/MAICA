@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from maica.maica_utils import FullSocketsContainer, G, MaicaSession, MaicaSessionItem
-from maica.maica_utils.chat_session import limit_memory_concl
+from maica.maica_utils.output_limits import MEMORY_CONCL_LIMIT
 from maica.mtools import memory_concl
 from maica.mtools.post_proc_rt import TalkSplitV2
 
@@ -57,9 +57,22 @@ def test_mixed_memory_stops_before_an_incomplete_utf8_character():
     assert conclude(prefix + "😀", "auto")[0] == prefix
 
 
-def test_memory_prefers_complete_sentences_then_words_only_when_over_limit():
+def test_memory_checks_for_an_unfinished_tail_near_the_generation_limit():
     zh = "字" * 320 + "。"
-    assert conclude(zh + "余" * 29)[0] == zh + "余" * 29
+    assert conclude(zh + "余" * 11)[0] == zh + "余" * 11
+    assert conclude(zh + "余" * 12)[0] == zh
+    assert conclude(zh + "余" * 29)[0] == zh
+    complete = zh + "“" + "余" * 26 + "！”"
+    assert conclude(complete)[0] == complete
+    quoted = "“" + zh + "”"
+    assert conclude(quoted + "余" * 25)[0] == quoted
+    # Existing summaries should not lose another sentence each time they are reused.
+    prior = zh + "余" * 29
+    assert conclude(None, prior=prior)[0] == prior
+
+
+def test_memory_prefers_complete_sentences_then_words_when_over_limit():
+    zh = "字" * 320 + "。"
     assert conclude(zh + "余" * 30)[0] == zh
     en = "a" * 950 + "."
     assert conclude(en + " Another sentence" * 4, "en")[0] == en
@@ -78,7 +91,7 @@ def test_memory_and_streaming_share_break_priorities_and_connector_checks(stop, 
     stream = TalkSplitV2(split_limit=1000)
     stream.add_part(text)
     assert stream.split_present_sentence() == expected
-    assert limit_memory_concl(text, "en") == expected
+    assert MEMORY_CONCL_LIMIT.truncate(text, "en") == expected
 
 
 def test_memory_does_not_use_the_streaming_overflow_allowance():
@@ -86,7 +99,7 @@ def test_memory_does_not_use_the_streaming_overflow_allowance():
     stream = TalkSplitV2(split_limit=1000)
     stream.add_part(prefix + "!")
     assert stream.split_present_sentence() == prefix + "!"
-    assert limit_memory_concl(prefix + "!", "en") == prefix
+    assert MEMORY_CONCL_LIMIT.truncate(prefix + "!", "en") == prefix
 
 
 def test_memory_counts_the_stored_player_placeholder_and_keeps_it_whole():
@@ -94,6 +107,7 @@ def test_memory_counts_the_stored_player_placeholder_and_keeps_it_whole():
     assert conclude("字" * 337 + "[player]继续")[0] == "字" * 337 + "{player_name}"
     prefix = "字" * 342
     assert conclude(prefix + "[player]")[0] == prefix
+    assert conclude(prefix + "{player_")[0] == prefix
 
 
 @pytest.mark.parametrize("empty", [None, "", " \n ", ["invalid"]])
@@ -121,9 +135,10 @@ def test_reset_without_new_turns_reuses_memory_without_calling_the_model():
 
 @pytest.mark.parametrize(("memory", "player", "expected"), [
     ("字" * 500, "Alice", "字" * 350),
+    ("字" * 340 + "。未完", "Alice", "字" * 340 + "。未完"),
     ("{player_name}" * 20, "A" * 20, "A" * 350),
     ("字" * 348 + "{player_name}", "[player]", "字" * 348),
-], ids=["legacy", "long-name", "partial-placeholder"])
+], ids=["legacy", "near-limit", "long-name", "partial-placeholder"])
 def test_prompt_limits_legacy_memory_after_name_expansion_without_mutating_it(monkeypatch, memory, player, expected):
     monkeypatch.setattr(G.A, "PROMPT_ZMP", "Memory{memory_concl}")
     monkeypatch.setattr(G.A, "PROMPT_ZKP", "Known {known_info}")

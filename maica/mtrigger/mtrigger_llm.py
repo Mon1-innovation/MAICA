@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from maica.maica_utils.gcm import GenCorrectionModel
 from maica.maica_utils import *
 from maica.maica_utils.llm_utils import MAX_PARALLEL_TOOL_CALLS
+from maica.maica_utils.output_limits import MEMORY_ITEM_LIMIT
 
 _Bt = BilingualText
 _Wt = WrappedOpenAITool
@@ -127,6 +128,7 @@ Do not use any tool more than once.\
         self._construct_tools()
         self._construct_messages()
 
+        target_lang = self.fsc.maica_settings.basic.target_lang
         conn = self.fsc.mfocus_conn
         completion_args = {
             "input": self.mt_session.utilize(
@@ -174,13 +176,9 @@ Do not use any tool more than once.\
                         no_send = False
                         # We have to explicitly handle memory trigger, since it needs unduplication
                         if tool_name == "write_memory":
-                            text = arguments["memory_item"]
-                            if not await self._memory_undupl(text):
-                                no_send = True
-
-                        # Common triggers here
-                        else:
-                            ...
+                            item = MEMORY_ITEM_LIMIT.truncate(arguments["memory_item"], target_lang)
+                            arguments = {"memory_item": item}
+                            no_send = not item or not await self._memory_undupl(item)
 
                         if not no_send:
                             trigger_send = {"name": tool_name, "arguments": arguments}
@@ -191,7 +189,7 @@ Do not use any tool more than once.\
                         text = _Bt(
                             "工具已调用并生效.",
                             "Tool called successfully.",
-                        ).to_str(self.fsc.maica_settings.basic.target_lang)
+                        ).to_str(target_lang)
 
                         return text
 

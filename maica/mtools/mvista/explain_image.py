@@ -3,6 +3,7 @@ import asyncio
 from typing import *
 from pydantic import BaseModel, Field
 from maica.maica_utils.gcm import GenCorrectionModel
+from maica.maica_utils.output_limits import OBSERVATION_LIMIT
 from maica.maica_utils import *
 
 _Bt = BilingualText
@@ -17,7 +18,7 @@ async def query_vlm(fsc: FullSocketsContainer, query: str, img_list: list[str]):
         raise MaicaInputWarning(f"{G.A.KEEP_MVISTA} images at most per query")
 
     class VistaSearchConcl(GenCorrectionModel):
-        reply: Optional[str] = Field(
+        reply: Optional[Annotated[str, OBSERVATION_LIMIT.schema(target_lang)]] = Field(
             description="你的回答, 应是一个单行自然句." if target_lang == 'zh' else "Your reply, should be a single line of nature sentence."
         )
         _default_resp = {
@@ -63,8 +64,7 @@ If none of the images is relevant with query, you can return null.\
     reply_result = VistaSearchConcl.model_validate_json(resp.output_text)
 
     text = reply_result.reply
-    
-    return text
+    return OBSERVATION_LIMIT.truncate(text, target_lang) if text else None
 
 if __name__ == "__main__":
     async def test():

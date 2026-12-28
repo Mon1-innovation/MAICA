@@ -9,6 +9,7 @@ from .agent_modules import AgentTools
 from maica.mtools import providers
 from maica.maica_utils import *
 from maica.maica_utils.llm_utils import MAX_PARALLEL_TOOL_CALLS
+from maica.maica_utils.output_limits import GUIDANCE_LIMIT
 
 type _JSCType = Literal["string", "number", "integer", "object", "array", "boolean", "null"]
 type JSCType = List[_JSCType] | _JSCType
@@ -89,6 +90,7 @@ class MfPipeliner():
                 _Wtp(
                     name="location",
                     type=["string", "null"],
+                    maxLength=128,
                     description=_Bt(
                         "需要查询天气的地理位置, 如'湖北武汉'. 留空以使用用户当前的地理位置.",
                         "The location for which you want to query the weather, e.g., 'Los Angeles'. Leave empty for user's current location."
@@ -106,6 +108,7 @@ class MfPipeliner():
                 _Wtp(
                     name="dt_str",
                     type=["string", "null"],
+                    maxLength=32,
                     description=_Bt(
                         "需要查询事件的具体日期, 如'2003-06-26'. 留空以使用今天的日期.",
                         "The date for which you want to query the event, e.g., '2003-06-26'. Leave empty for today's date."
@@ -125,6 +128,7 @@ class MfPipeliner():
                 _Wtp(
                     name="query",
                     type="string",
+                    maxLength=256,
                     description=_Bt(
                         "需要查询的内容, 如'莫妮卡喜欢吃什么', '用户的所在地区'等.",
                         "The question you want to query, e.g., 'What does Monika like to eat', 'What region user lives in', etc."
@@ -142,6 +146,7 @@ class MfPipeliner():
                 _Wtp(
                     name="query",
                     type="string",
+                    maxLength=256,
                     description=_Bt(
                         "需要搜索的内容, 应当是简洁明确的关键词.",
                         "The question you want to search, should be concise and clear keywords."
@@ -171,6 +176,7 @@ class MfPipeliner():
                 _Wtp(
                     name="query",
                     type=["string", "null"],
+                    maxLength=256,
                     description=_Bt(
                         "需要从图片中提取的信息, 如'图中人物的衣服颜色'. 留空以获取图片内容概括.",
                         "The information you want to extract from the image, e.g., 'Color of man on the picture's clothes'. Leave empty for a brief summary."
@@ -190,6 +196,7 @@ class MfPipeliner():
                 _Wtp(
                     name="conclusion",
                     type=["string", "null"],
+                    maxLength=GUIDANCE_LIMIT,
                     description=_Bt(
                         "总结你获取信息的有效部分, 并整理成一到数个简洁的句子, 如'现在是上午九点, 因此适合吃早餐; 且天气凉爽, 因此适合户外活动'. 留空以表示没有值得总结的信息.",
                         "Conclude useful part of information you acquired into one or several concise and clear sentences, e.g., 'It's 9:00 in the morning, suitable for breakfast; The weather is cool, good for exercising'. Leave empty if no information worths concluding."
@@ -295,6 +302,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
         self._construct_tools()
         self._construct_messages()
 
+        target_lang = self.fsc.maica_settings.basic.target_lang
         conn = self.fsc.mfocus_conn
         completion_args = {
             "tools": self.tools,
@@ -342,7 +350,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
                     case "conclude_information":
                         conclusion = arguments["conclusion"]
                         if conclusion:
-                            generated_guidance = conclusion
+                            generated_guidance = GUIDANCE_LIMIT.truncate(conclusion, target_lang)
                         return False
                     
                     case "agent_finished":

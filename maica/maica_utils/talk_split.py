@@ -48,6 +48,7 @@ class TalkSplitV2(object):
     _PUNCTUATION_PATTERN = re.compile(u'[.。!！?？；;，,—~～〜…\\-‐‑‒–−﹣－]+')
     _LEFT_BRACKET_PATTERN = re.compile(u'[(（\\[]')
     _RIGHT_BRACKET_PATTERN = re.compile(u'[)）\\]]')
+    _CLOSING_QUOTES = u"\"'”’」』》"
 
     _TILDE_CONNECTORS = frozenset((u"~", u"～", u"〜"))
     _HYPHEN_CONNECTORS = frozenset((u"-", u"‐", u"‑", u"‒", u"–", u"−", u"﹣", u"－"))
@@ -232,17 +233,23 @@ class TalkSplitV2(object):
         return end
 
     @classmethod
-    def truncate(cls, text, max_chars, max_bytes):
+    def truncate(cls, text, max_chars, max_bytes, check_end=False):
         """Fit complete text to hard limits without the streaming overflow allowance."""
         if max_chars <= 0 or max_bytes <= 0:
             return u""
         if len(text) <= max_chars and len(text.encode("utf-8")) <= max_bytes:
-            return text
-
-        lengths = cls._get_utf8_byte_lengths(text[:max_chars])
-        end = bisect_right(lengths, max_bytes) - 1
-        if not end:
-            return u""
+            if not check_end:
+                return text
+            # A decoder can stop mid-sentence at the schema limit.
+            last = text.rstrip().rstrip(cls._CLOSING_QUOTES + u"）】)]")[-1:]
+            if cls._PUNCTUATION_PRIORITY.get(last, -1) >= cls._PRIORITY_HIGH:
+                return text
+            end = len(text)
+        else:
+            lengths = cls._get_utf8_byte_lengths(text[:max_chars])
+            end = bisect_right(lengths, max_bytes) - 1
+            if not end:
+                return u""
 
         # Consider only the last quarter so early punctuation cannot discard most
         # of the text. Keep the original right context for decimals and connectors.
@@ -252,8 +259,11 @@ class TalkSplitV2(object):
             if balanced and pos >= start
         ]
         if choices:
-            _, end = max(choices)
-        elif cls._is_word_char(text[end - 1]) and cls._is_word_char(text[end]):
+            _, pos = max(choices)
+            while pos < end and text[pos] in cls._CLOSING_QUOTES:
+                pos += 1
+            return text[:pos]
+        if end < len(text) and cls._is_word_char(text[end - 1]) and cls._is_word_char(text[end]):
             end = cls._space_or_cut(text, start, end)
         return text[:end]
 
