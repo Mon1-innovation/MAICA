@@ -507,10 +507,12 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
             messages = self.utilize(text_only=True)
             if use_api:
                 host_info = ExplainUrl(G.A.MCORE_ADDR)
+                # Chat templates may require a user query. Tokenize a lone system prompt as plain text.
+                carriage = {"prompt": messages[0]["content"]} if len(messages) == 1 else {"messages": messages}
                 result = await dld_json(
                     f"{host_info.scheme}://{host_info.hostname}:{host_info.port}/tokenize",
                     method='post',
-                    carriage={"messages": messages},
+                    carriage=carriage,
                 )
                 tokens = result['count']
             else:

@@ -159,9 +159,13 @@ def test_round_limit_notifies_and_saves_history(monkeypatch, rounds, event, code
     asyncio.run(scenario())
 
 
-def test_degraded_session_archives_and_summarizes_all_rounds(monkeypatch):
-    monkeypatch.setattr(G.A, "CALC_TOKENS", "0")
+@pytest.mark.parametrize("calc_tokens", ["0", "1"])
+def test_degraded_session_archives_and_summarizes_all_rounds(monkeypatch, calc_tokens):
+    monkeypatch.setattr(G.A, "CALC_TOKENS", calc_tokens)
     monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
+    monkeypatch.setattr(G.A, "PROMPT_AMP", "Memory{memory_concl}")
+    tokenize = AsyncMock(return_value={"count": 100})
+    monkeypatch.setattr("maica.maica_utils.chat_session.dld_json", tokenize)
 
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -190,6 +194,14 @@ def test_degraded_session_archives_and_summarizes_all_rounds(monkeypatch):
             turns = [f"{item.role}: {item.content}" for item in session[1:]]
 
             await post_core_pipelines(session, fsc, None, None)
+
+            if calc_tokens == "1":
+                tokenize.assert_awaited_once()
+                payload = tokenize.await_args.kwargs["carriage"]
+                assert payload == {"prompt": session[0].content}
+                assert "Earlier summary" in payload["prompt"]
+            else:
+                tokenize.assert_not_awaited()
 
             recent, full, summary = [call.kwargs["input"][1]["content"] for call in completion.await_args_list]
             assert recent == "\n".join(turns[-4:])

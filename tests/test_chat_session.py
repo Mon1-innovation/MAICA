@@ -155,6 +155,7 @@ def test_crop_cannot_discard_the_system_prompt(monkeypatch):
     with pytest.raises(MaicaDbError, match="System prompt alone"):
         asyncio.run(session.crop_length())
 
+    assert tokenize.await_args.kwargs["carriage"] == {"prompt": session[0].content}
     assert session == original
 
 
