@@ -543,6 +543,8 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
                     return archiver, 1
                 return archiver, 0
 
+        # From here the session has exceeded length limit for sure
+
         # Check the intact conversation only when a limit actually requires trimming.
         trim_all = False
         if rounds and self.fsc.maica_settings.extra.trim_quality_chk:
@@ -551,6 +553,8 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
 
             reasonable, _ = await quality_chk(self, self.fsc, full_session=True)
             trim_all = not reasonable
+            if trim_all:
+                sync_messenger(info="Session overall quality considered low, trimming all", type=MsgType.DEBUG)
 
         # Either limit starts cropping. Only recount tokens once enough complete
         # rounds have been removed to fall below the round warning threshold.

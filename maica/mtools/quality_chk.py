@@ -14,7 +14,9 @@ async def quality_chk(
     if not conn:
         return True, 0.1
 
-    sync_messenger(info="Checking response quality...", type=MsgType.DEBUG)
+    response_or_session = "response" if not full_session else "session"
+
+    sync_messenger(info=f"Checking {response_or_session} quality...", type=MsgType.DEBUG)
     session = MaicaSession()
     target_lang = fsc.maica_settings.basic.target_lang
 
@@ -84,5 +86,5 @@ You will recieve rounds of conversation.
     res = detection_result.reasonability
     cfd = detection_result.confidence
 
-    sync_messenger(info=f"Finished processing quality_chk to response. Reasonability: {res}, confidence: {cfd}", type=MsgType.PRIM_LOG)
+    sync_messenger(info=f"Finished processing quality_chk to {response_or_session}. Reasonability: {res}, confidence: {cfd}", type=MsgType.PRIM_LOG)
     return res, cfd
