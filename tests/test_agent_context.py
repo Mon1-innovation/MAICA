@@ -150,6 +150,25 @@ def test_search_tool_offers_three_effort_levels(monkeypatch, lang):
     assert all(level in effort["description"] for level in effort["enum"])
 
 
+@pytest.mark.parametrize("responses", ["0", "1"])
+@pytest.mark.parametrize("output", ['{"conclusion":null}', 'null'])
+def test_search_discards_irrelevant_results(monkeypatch, responses, output):
+    monkeypatch.setattr(G.A, "RESPONSES_SERP", responses)
+    search = AsyncMock(return_value=providers.SerpResults(results=[{"title": "天气", "description": "晴"}]))
+    monkeypatch.setattr(providers, "get_asearch", lambda: search)
+    complete = AsyncMock(return_value=FakeChatCompletion(output))
+    fsc = FullSocketsContainer()
+    fsc.mfocus_conn = SimpleNamespace(make_completion=complete)
+    tools = AgentTools(fsc, SessionPersistent(fsc=fsc))
+
+    text, results = asyncio.run(tools.search_internet("南京展览"))
+
+    complete.assert_awaited_once()
+    assert results == []
+    assert text == "未搜索到相关信息."
+    assert MfPipeliner.parse_tools_results({"search_internet": (text, results)}, ignore_empty=True) == {}
+
+
 @pytest.mark.parametrize("effort", [None, "low", "high"])
 def test_traditional_search_without_summary_returns_raw_results(monkeypatch, effort):
     monkeypatch.setattr(G.A, "RESPONSES_SERP", "0")

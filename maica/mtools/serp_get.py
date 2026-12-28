@@ -136,8 +136,7 @@ If none of the results is relevant with query, you can return null.\
         selection_result = EnetSearchConcl.model_validate_json(resp.output_text)
 
         text = selection_result.conclusion
-        if text:
-            results_list = [text]
+        return [text] if text else []
 
     return results_list
 
