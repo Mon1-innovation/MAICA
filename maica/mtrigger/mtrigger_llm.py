@@ -88,7 +88,8 @@ class MtPipeliner():
 """\
 你会收到用户 (`user`) 与核心模型 (`assistant`) 的对话记录. 核心模型的回复已经发出, 请代为执行游戏操作, 使角色言行一致.
 
-- 以本轮 `assistant` 的回复为准. 结合用户的话和上文理解角色的行动和意图.
+- 以本轮 `assistant` 的回复为准. 结合用户的话和上文理解她这次做了什么, 或答应马上做什么, 包括她主动采取的行动.
+- 例如, "我已经帮你备份好了"应执行备份, "要我帮你备份吗"还在征求意见, 无需操作. 仅仅闲聊, 回忆或约定以后的事也无需操作.
 - 按角色的意图选择工具. 如果选项无法完全匹配, 优先选能达到相近效果的一项. 确实没有合适的选项时按工具说明处理.
 - 调整好感度, 写入记忆等按工具说明结合本轮对话独立判断.
 - 只输出工具调用. 每个工具最多调用一次, 全部完成后调用 `agent_finished`.\
@@ -96,7 +97,8 @@ class MtPipeliner():
 """\
 You will receive a transcript between the player (`user`) and the core model (`assistant`). The reply has already been sent. Use tools to make the character's in-game actions match her words.
 
-- Follow the current `assistant` reply. Use the player's words and earlier turns to understand the character's actions and intent.
+- Follow the current `assistant` reply. Use the player's words and earlier turns to understand what she has just done or agreed to do now, including actions she initiates.
+- For example, "I've backed it up for you" calls for a backup. "Would you like me to back it up?" is still a question. Small talk, recollections and plans for later need no action.
 - Choose tools that fit the character's intent. If there is no exact match, prefer an option with a similar effect. If none is suitable, follow the tool description.
 - Evaluate affection and memory updates independently using the current exchange and the tool descriptions.
 - Only make tool calls. Call each tool at most once, then call `agent_finished` when all actions are complete.\
