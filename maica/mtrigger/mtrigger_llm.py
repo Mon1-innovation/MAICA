@@ -8,8 +8,9 @@ from typing import *
 from pydantic import BaseModel, Field
 from maica.maica_utils.gcm import GenCorrectionModel
 from maica.maica_utils import *
-from maica.maica_utils.llm_utils import MAX_PARALLEL_TOOL_CALLS
 from maica.maica_utils.output_limits import MEMORY_ITEM_LIMIT
+
+MT_PARALLEL_TOOLS_LIM = 2
 
 _Bt = BilingualText
 _Wt = WrappedOpenAITool
@@ -253,7 +254,7 @@ Do not use any tool more than once.\
             async for tool_call in a_tool_calls:
                 if (
                     conversation_rnd_end
-                    or len(call_tasks) >= MAX_PARALLEL_TOOL_CALLS
+                    or len(call_tasks) >= MT_PARALLEL_TOOLS_LIM
                     or tool_call.repeats(previous_call)
                 ):
                     break

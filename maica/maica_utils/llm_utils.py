@@ -16,8 +16,6 @@ from .connection_utils import AiConnectionManager
 from .maica_utils import *
 from .stream_buffer import StreamBuffer
 
-MAX_PARALLEL_TOOL_CALLS = 5
-
 class ToolCall(BaseModel):
     type: str = "function_call"
     call_id: str

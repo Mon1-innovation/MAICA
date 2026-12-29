@@ -8,8 +8,9 @@ from typing import *
 from .agent_modules import AgentTools
 from maica.mtools import providers
 from maica.maica_utils import *
-from maica.maica_utils.llm_utils import MAX_PARALLEL_TOOL_CALLS
 from maica.maica_utils.output_limits import GUIDANCE_LIMIT
+
+MF_PARALLEL_TOOLS_LIM = 5
 
 type _JSCType = Literal["string", "number", "integer", "object", "array", "boolean", "null"]
 type JSCType = List[_JSCType] | _JSCType
@@ -463,7 +464,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
             async for tool_call in a_tool_calls:
                 if (
                     conversation_rnd_end
-                    or len(call_tasks) >= MAX_PARALLEL_TOOL_CALLS
+                    or len(call_tasks) >= MF_PARALLEL_TOOLS_LIM
                     or tool_call.repeats(previous_call)
                 ):
                     break
