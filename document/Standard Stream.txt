@@ -106,3 +106,4 @@ v1.3.005: 添加了session_rnds_limit参数, 一些文档调整
 v1.3.005.post1: 添加一些稳定性限制, 提示词调整
 v1.3.005.post2: MVista相关的遗留问题修复, 添加MAICA_MFOCUS_VLM, 一处搜索逻辑修复, 更多稳定性限制
 v1.3.006.rc1: 添加trim_quality_chk, 一些修复
+v1.3.006.rc2: MTrigger为主的提示词工程改进, 一些修复调整
