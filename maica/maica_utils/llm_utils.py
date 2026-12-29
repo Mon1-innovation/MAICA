@@ -183,20 +183,17 @@ async def parse_responses_output(
 @asynccontextmanager
 async def llm_request(conn: AiConnectionManager, *args, **kwargs):
     """
-    Send request to LLM and retrieves parsed results.
-    """    
+    Send request to LLM and retrieves parsed results. We expose task so it's cancellable.
+    """
     resp = await conn.make_completion(*args, **kwargs)
-    task = None
+    task, a_reasoning, a_content, a_tool_calls = await parse_responses_output(resp)
     try:
-        task, a_reasoning, a_content, a_tool_calls = await parse_responses_output(resp)
-
-        # We yield task here for possible external interruption. We might not need the model to complete in some scenarios
-        yield (task, a_reasoning, a_content, a_tool_calls, )
-
+        yield task, a_reasoning, a_content, a_tool_calls
     finally:
-        if task:
-            if task.done():
-                await task
-            else:
+        if not task.done():
+            # A second cancellation could interrupt the stream's cleanup.
+            if not task.cancelling():
                 task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+            await asyncio.wait([task])
+        if not task.cancelled():
+            task.result()  # Propagate parser errors even when the consumer stopped early.

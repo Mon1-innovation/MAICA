@@ -324,6 +324,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
         stop_reason = "rounds_limit"
 
         async def tools_loop(
+                response_task: asyncio.Task,
                 a_tool_calls: AsyncIterator[ToolCall],
                 a_reasoning: Optional[AsyncIterator[str]] = None,
                 a_content: Optional[AsyncIterator[str]] = None,
@@ -467,6 +468,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
                     or len(call_tasks) >= MF_PARALLEL_TOOLS_LIM
                     or tool_call.repeats(previous_call)
                 ):
+                    response_task.cancel()
                     break
 
                 previous_call = tool_call
@@ -521,7 +523,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
                 ignore_additions=tools_looped_rnds > 0,
             )
             async with llm_request(conn, **completion_args) as (task, a_reasoning, a_content, a_tool_calls):
-                tool_call_count = await tools_loop(a_tool_calls, a_reasoning, a_content)
+                tool_call_count = await tools_loop(task, a_tool_calls, a_reasoning, a_content)
 
             # Only stop after request and parser errors have propagated.
             if tool_call_count == 0:

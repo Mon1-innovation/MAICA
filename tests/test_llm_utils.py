@@ -158,27 +158,35 @@ def test_llm_request_cancels_parser_when_consumer_exits_early() -> None:
     class HangingStream:
         def __init__(self) -> None:
             self.started = asyncio.Event()
-            self.cancelled = asyncio.Event()
+            self.closing = asyncio.Event()
+            self.closed = asyncio.Event()
 
         async def __aiter__(self):
             self.started.set()
             try:
                 await asyncio.Event().wait()
             finally:
-                self.cancelled.set()
+                self.closing.set()
+                await asyncio.sleep(0)
+                self.closed.set()
             if False:
                 yield None
 
-    async def scenario() -> None:
+    async def scenario(cancel_in_consumer: bool) -> None:
         stream = HangingStream()
 
         class Connection:
             async def make_completion(self, **_kwargs):
                 return stream
 
-        async with llm_request(Connection(), stream=True):
+        async with llm_request(Connection(), stream=True) as (task, *_):
             await stream.started.wait()
+            if cancel_in_consumer:
+                task.cancel()
+                await stream.closing.wait()
 
-        assert stream.cancelled.is_set()
+        assert task.cancelled()
+        assert stream.closed.is_set()
 
-    asyncio.run(scenario())
+    asyncio.run(scenario(cancel_in_consumer=False))
+    asyncio.run(scenario(cancel_in_consumer=True))

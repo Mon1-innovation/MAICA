@@ -138,6 +138,7 @@ Do not use any tool more than once.\
                 ignore_additions=True,
             ),
             "tools": self.tools,
+            "stream": True,
 
             # We force tool calling to make it eventually use a stopping tool, if not reasoning
 
@@ -151,6 +152,7 @@ Do not use any tool more than once.\
         stop_reason = "rounds_limit"
 
         async def tools_loop(
+                response_task: asyncio.Task,
                 a_tool_calls: AsyncIterator[ToolCall],
                 a_reasoning: Optional[AsyncIterator[str]] = None,
                 a_content: Optional[AsyncIterator[str]] = None,
@@ -257,6 +259,7 @@ Do not use any tool more than once.\
                     or len(call_tasks) >= MT_PARALLEL_TOOLS_LIM
                     or tool_call.repeats(previous_call)
                 ):
+                    response_task.cancel()
                     break
 
                 previous_call = tool_call
@@ -299,7 +302,7 @@ Do not use any tool more than once.\
                 ignore_additions=True,
             )
             async with llm_request(conn, **completion_args) as (task, a_reasoning, a_content, a_tool_calls):
-                tool_call_count = await tools_loop(a_tool_calls, a_reasoning, a_content)
+                tool_call_count = await tools_loop(task, a_tool_calls, a_reasoning, a_content)
 
             # Only stop after request and parser errors have propagated.
             if tool_call_count == 0:

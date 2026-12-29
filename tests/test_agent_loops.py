@@ -7,8 +7,11 @@ import pytest
 
 from maica.maica_utils import FullSocketsContainer, MaicaSession, MaicaSessionItem, SessionTrigger
 from maica.mfocus.agent_modules import AgentTools
-from maica.mfocus.mfocus_llm import MfPipeliner
-from maica.mtrigger.mtrigger_llm import MtPipeliner
+from maica.mfocus.mfocus_llm import MF_PARALLEL_TOOLS_LIM, MfPipeliner
+from maica.mtrigger.mtrigger_llm import MT_PARALLEL_TOOLS_LIM, MtPipeliner
+
+
+TOOL_LIMITS = [("mfocus", MF_PARALLEL_TOOLS_LIM), ("mtrigger", MT_PARALLEL_TOOLS_LIM)]
 
 
 def message(text):
@@ -148,13 +151,16 @@ def test_agents_preserve_tool_results_and_termination(kind, disable_loop, finish
         assert ("stopping_tool" if finish_with_tool else "no_tool_calls") in events[-1][1]
 
 
-@pytest.mark.parametrize("kind", ["mfocus", "mtrigger"])
-@pytest.mark.parametrize("arguments, accepted", [
-    ([{"value": i} for i in range(7)], 5),
-    ([{"a": 1, "b": 2}, {}, {"a": 1, "b": 2}, {"b": 2, "a": 1}, {"value": 3}], 3),
-])
-def test_agents_truncate_parallel_calls_per_round(kind, arguments, accepted, monkeypatch):
+@pytest.mark.parametrize("kind, limit", TOOL_LIMITS)
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_agents_truncate_parallel_calls_per_round(kind, limit, duplicate, monkeypatch):
     action = "time_acquire" if kind == "mfocus" else "test_action"
+    if duplicate:
+        arguments = [{"a": 1, "b": 2}, {"b": 2, "a": 1}, {"value": 3}]
+        accepted = 1
+    else:
+        arguments = [{"value": i % 2} for i in range(limit + 2)]
+        accepted = limit
     calls = [tool_call(action, args, call_id=f"call-{i}") for i, args in enumerate(arguments)]
     # The last accepted call can be repeated in a new round.
     next_call = tool_call(action, arguments[accepted - 1], call_id="next")
@@ -172,12 +178,51 @@ def test_agents_truncate_parallel_calls_per_round(kind, arguments, accepted, mon
         )
 
 
-@pytest.mark.parametrize("kind", ["mfocus", "mtrigger"])
-def test_agents_accept_stopping_tool_at_parallel_limit(kind, monkeypatch):
+@pytest.mark.parametrize("kind, limit", TOOL_LIMITS)
+@pytest.mark.parametrize("duplicate", [False, True])
+def test_agents_cancel_truncated_stream_before_tools_finish(kind, limit, duplicate, monkeypatch):
     action = "time_acquire" if kind == "mfocus" else "test_action"
-    calls = [tool_call(action, {"value": i}, call_id=f"call-{i}") for i in range(3)]
+    pipeline, _, events = make_pipeline(kind, [], monkeypatch, disable_loop=True)
+    cancelled = asyncio.Event()
+
+    async def stream():
+        for i in range(2 if duplicate else limit + 1):
+            args = {} if duplicate else {"value": i}
+            call = tool_call(action, args, call_id=f"call-{i}")
+            yield {"type": "response.output_item.done", "item": call}
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    async def make_completion(**kwargs):
+        assert kwargs["stream"] is True
+        return stream()
+
+    async def messenger(*args, **kwargs):
+        # Waiting for tools before cancelling the stream would deadlock here.
+        if args[0].endswith("_tool_call"):
+            await cancelled.wait()
+        events.append(args)
+
+    pipeline.fsc.mfocus_conn.make_completion = make_completion
+    monkeypatch.setattr(pipeline.fsc.rsc, "messenger", messenger)
+    asyncio.run(asyncio.wait_for(pipeline._query_response(), timeout=2))
+
+    result_event = "maica_mfocus_tool_resp" if kind == "mfocus" else "maica_mtrigger_trigger"
+    assert sum(event[0] == result_event for event in events) == (1 if duplicate else limit)
+    assert events[-1][0].endswith("_tool_fin")
+
+
+@pytest.mark.parametrize("kind, limit", TOOL_LIMITS)
+def test_agents_accept_stopping_tool_at_parallel_limit(kind, limit, monkeypatch):
+    action = "time_acquire" if kind == "mfocus" else "test_action"
+    calls = [tool_call(action, {"value": i}, call_id=f"call-{i}") for i in range(limit - 2)]
     # Different tools with the same empty arguments are distinct calls.
-    calls.extend([tool_call(action), tool_call("agent_finished")])
+    if limit > 1:
+        calls.append(tool_call(action))
+    calls.append(tool_call("agent_finished"))
     pipeline, requests, events = make_pipeline(kind, [calls], monkeypatch, disable_loop=True)
 
     asyncio.run(pipeline._query_response())
