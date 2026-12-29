@@ -86,6 +86,12 @@ async def post_core_pipelines(
                 limits += f" or {basic.session_rnds_limit} rounds"
 
             match stat:
+                case 3:
+                    await fsc.messenger(
+                        'maica_history_sliced',
+                        f"Session history was truncated after reaching the limit of {limits} and not passing quality check",
+                        204,
+                    )
                 case 2:
                     await fsc.messenger(
                         'maica_history_sliced',

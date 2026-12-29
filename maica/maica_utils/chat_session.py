@@ -493,8 +493,8 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
         sync_messenger(info=f"Entire archive made for session id {self.prim_key_id}, items {len(self)}", type=MsgType.DEBUG)
 
     
-    async def crop_length(self) -> Tuple[MaicaSession, Literal[0, 1, 2]]:
-        """Return archived rounds and the original status (0 normal, 1 warning, 2 cropped)."""
+    async def crop_length(self) -> Tuple[MaicaSession, Literal[0, 1, 2, 3]]:
+        """Return archived rounds and the original status (0 normal, 1 warning, 2 trimmed, 3 truncated by qc)."""
         use_api = bool(int(G.A.CALC_TOKENS))
         basic = self.fsc.maica_settings.basic
         max_length = basic.session_len_limit
@@ -568,14 +568,14 @@ class MaicaSession(list[MaicaSessionItem], DbBoundObject):
             if len(self) > 1 and (trim_all or item.role != "assistant"):
                 continue
             if not rounds_reached(warn_rounds) and await count_tokens() < warn_length:
-                return archiver, 2
+                return archiver, 2 if not trim_all else 3
 
         # The system prompt cannot be archived. Keep the history intact on failure.
         self[1:1] = archiver[1:]
         raise MaicaDbError(f"System prompt alone reaches the session warning threshold of {warn_length} tokens")
 
     
-    async def wrapped_save(self) -> Literal[0, 1, 2]:
+    async def wrapped_save(self) -> Literal[0, 1, 2, 3]:
         """V1 comtatible behavior."""
         archiver, stat = await self.crop_length()
         await self.to_db()

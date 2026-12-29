@@ -105,12 +105,12 @@ def test_trim_quality_check_skipped_before_limit_or_when_disabled(monkeypatch, r
     completion.assert_not_awaited()
 
 
-@pytest.mark.parametrize(("response", "kept"), [
-    (SimpleNamespace(output_text='{"reasonability":false,"confidence":0.9}'), 0),
-    (SimpleNamespace(output_text='{"reasonability":true,"confidence":0.9}'), 1),
-    (SimpleNamespace(output_text="invalid"), 1),
+@pytest.mark.parametrize(("response", "status", "kept"), [
+    (SimpleNamespace(output_text='{"reasonability":false,"confidence":0.9}'), 3, 0),
+    (SimpleNamespace(output_text='{"reasonability":true,"confidence":0.9}'), 2, 1),
+    (SimpleNamespace(output_text="invalid"), 2, 1),
 ])
-def test_length_trim_checks_even_short_conversations(monkeypatch, response, kept):
+def test_length_trim_checks_even_short_conversations(monkeypatch, response, status, kept):
     monkeypatch.setattr(G.A, "CALC_TOKENS", "1")
     monkeypatch.setattr(G.A, "SESSION_SLICE_KEPT", "2/3")
     tokenize = AsyncMock(side_effect=[{"count": 1000}, {"count": 100}])
@@ -121,10 +121,10 @@ def test_length_trim_checks_even_short_conversations(monkeypatch, response, kept
     session.fsc.mnerve_conn = SimpleNamespace(make_completion=completion)
     original = session[:]
 
-    archive, status = asyncio.run(session.crop_length())
+    archive, actual = asyncio.run(session.crop_length())
 
     completion.assert_awaited_once()
-    assert status == 2
+    assert actual == status
     assert len(session) == 1 + 2 * kept
     assert session[0] is original[0]
     assert archive[1:] + session[1:] == original[1:]
