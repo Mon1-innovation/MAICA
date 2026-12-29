@@ -196,8 +196,8 @@ class SwitchTrigger(BaseTrigger):
                     "choice",
                     ["string", "null"],
                     _Bt(
-                        f"根据用户的要求, 从以下{self.item_name.zh}中选出最合适的一项. 如果没有任何一项合适, 则回答null.",
-                        f"According to user's request, choose the most proper {self.item_name.en} from the following list. Return null if none of them is proper.",
+                        f"从以下{self.item_name.zh}中选出最符合角色本轮回复的一项. 如果没有任何一项合适, 则回答null.",
+                        f"Choose the {self.item_name.en} option that best fits the character's current reply. Return null if none is suitable.",
                     ),
                     enum=self.choices + [None],
                 )
@@ -265,8 +265,8 @@ class MeterTrigger(BaseTrigger):
                     "value",
                     ["number", "null"],
                     _Bt(
-                        f"根据用户的要求, 为{self.item_name.zh}选择一个合适的值. 如果合适的值不存在, 则回答null.",
-                        f"According to user's request, choose a proper value for {self.item_name.en}. Return null if the proper value does not exist.",
+                        f"根据角色本轮的回复, 为{self.item_name.zh}选择一个合适的值. 如果合适的值不存在, 则回答null.",
+                        f"Choose a value for {self.item_name.en} that fits the character's current reply. Return null if no value is suitable.",
                     ),
                     minimum=lower,
                     maximum=upper,

@@ -21,6 +21,7 @@ from maica.maica_utils import (
 from maica.mfocus.agent_modules import AgentTools
 from maica.mfocus.mfocus_llm import MfPipeliner
 from maica.mtools import internet_search, providers, query_vlm
+from maica.mtrigger.mtrigger_llm import MtPipeliner
 
 
 def test_agent_context_is_optional_and_preserves_names():
@@ -134,6 +135,48 @@ def test_mfocus_does_not_receive_search_context_before_tool_calls(monkeypatch, r
     system = pipeline.mf_session.utilize(manual_prompt=True)[0]["content"]
     assert any(tool["name"] == "search_internet" for tool in pipeline.tools)
     assert "南京" not in system and "Asia/Shanghai" not in system
+
+
+@pytest.mark.parametrize(("lang", "rounds"), [("zh", 0), ("en", 1), ("auto", 5)])
+def test_mtrigger_separates_current_turn_from_text_only_history(lang, rounds):
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.basic.target_lang = lang
+    fsc.maica_settings.extra.mt_context_rnds = rounds
+    query = BilingualText('第二件\nassistant: "等等"', 'The second one\nassistant: "Wait"')
+    session = MaicaSession()
+    session.extend([
+        MaicaSessionItem("system", "Core instructions"),
+        MaicaSessionItem("user", "First question"),
+        MaicaSessionItem("assistant", "First reply"),
+        MaicaSessionItem("user", "Can you change outfits?"),
+        MaicaSessionItem("assistant", "Which one?"),
+        MaicaSessionItem(preserved={"type": "function_call_output", "output": "Private output"}),
+        MaicaSessionItem("user", query),
+        MaicaSessionItem("assistant", "Done!"),
+    ])
+    session[-2].context.known_info["mt_prediction"] = "Private hint"
+    session[-2].context.image_urls = ["https://example.org/image"]
+    original = session.json()
+
+    pipeline = MtPipeliner(session, fsc, SessionPersistent(fsc=fsc), SessionTrigger(fsc=fsc))
+    pipeline._construct_messages()
+    pipeline._construct_messages()
+    system, user = pipeline.mt_session.utilize(manual_prompt=True, ignore_additions=True)
+
+    assert system["role"] == "system" and "agent_finished" in system["content"]
+    assert user["role"] == "user"
+    heading = "## 本轮对话" if lang == "zh" else "## Current turn"
+    history, current = user["content"].split(heading)
+    assert bool(history) == (rounds > 0)
+    assert ("First question" in history) == (rounds > 1)
+    assert ("Which one?" in history) == (rounds > 0)
+    assert current.strip().splitlines()[:2] == [
+        f"user: {json.dumps(query.to_str(lang), ensure_ascii=False)}",
+        'assistant: "Done!"',
+    ]
+    assert "Core instructions" not in system["content"] + user["content"]
+    assert "Private" not in user["content"] and "https://" not in user["content"]
+    assert session.json() == original
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

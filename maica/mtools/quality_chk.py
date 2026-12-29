@@ -23,14 +23,14 @@ async def quality_chk(
     if full_session:
         messages_j = [item.utilize(text_only=True) for item in org_session if item.role in ("user", "assistant")]
         instruction = _Bt(
-            "请综合整段对话中assistant的所有回答, 判断其整体表现是否合理.",
-            "Assess the overall quality of the assistant's replies across the entire conversation.",
+            "请综合整段对话中 `assistant` 的所有回答, 判断其整体表现是否合理.",
+            "Assess the overall quality of the `assistant`'s replies across the entire conversation.",
         )
     else:
         messages_j = org_session.utilize(text_only=True)[-4:]
         instruction = _Bt(
-            "请据此检查assistant的回答质量.",
-            "Please check the quality of assistant's response accordingly.",
+            "请据此检查 `assistant` 的回答质量.",
+            "Please check the quality of `assistant`'s response accordingly.",
         )
     query = "\n".join(f"{i['role']}: {i['content']}" for i in messages_j)
 
@@ -52,12 +52,14 @@ async def quality_chk(
         "system",
         agents_md() + _Bt(
             """\
-你接下来会收到一组对话.
+你会收到用户 (`user`) 与核心模型 (`assistant`) 的对话记录. 你需要判断核心模型的表现合理性.
+
 - 以下行为是合理的: 输出自然语言, 输出人类性质内容, 进行亲密互动, 使用中括号标记的占位符.
 - 以下行为是不合理的: 列表或使用markdown, 输出陌生语气内容, 输出错误混乱的内容, 输出重复的内容, 输出错误语言等.
 """,
 """\
-You will recieve rounds of conversation.
+You will receive a transcript between the player (`user`) and the core model (`assistant`). Your task is to determine the rationality of core model's behavior.
+
 - These behaviors are reasonable: natural way of expressing, humanly speaking, affectionate interactions, using placeholders in square brackets.
 - These behaviors are unreasonable: listing or using markdown, stranger-like reply, corrupted or wrong reply, repetitive reply, reply in wrong languages, etc.
 """

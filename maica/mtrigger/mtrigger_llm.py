@@ -3,6 +3,7 @@ This handles LLM involving MTrigger procedures.
 """
 
 import asyncio
+import orjson
 
 from typing import *
 from pydantic import BaseModel, Field
@@ -52,8 +53,8 @@ class MtPipeliner():
         agent_finished = _Wt(
             name="agent_finished",
             description=_Bt(
-                "此工具用于表示工具调用完成. 若你已调用了所有其它必要的工具, 或不需要调用任何其它工具, 则在准备作答前调用此工具. 该工具无需用户明确指示也可以调用.",
-                "This tool indicates tool calling has finished. Call this tool when you've finished calling every other necessary tool, or if you don't need any other tool, and are ready to answer. This tool can be called without being explicitly requested by user."
+                "本轮无需操作, 没有匹配的工具, 或已完成所有必要的调用时, 用此工具结束任务.",
+                "Finish the task when no action is needed, no tool matches, or all required calls are complete.",
             )
         )
         tools_jsc.append(agent_finished.to_json_schema(self.fsc.maica_settings.basic.target_lang))
@@ -61,69 +62,48 @@ class MtPipeliner():
         self.tools = tools_jsc
 
     def _construct_messages(self):
-        """
-        The query construction.
-        """
-        # Just to save some typing
+        """Present the completed conversation separately from MTrigger's own tool calls."""
+        if self.mt_session:
+            return
+
         target_lang = self.fsc.maica_settings.basic.target_lang
+        num_items = (self.fsc.maica_settings.extra.mt_context_rnds + 1) * 2
+        dialogue = [item for item in self.org_session if item.role in ("user", "assistant")]
 
-        if not len(self.mt_session):
-
-            # handle mt_context_rnds
-            # mt requires natively one round so +1
-            num_org_rnds = self.fsc.maica_settings.extra.mt_context_rnds + 1
-            num_org_items = num_org_rnds * 2
-
-            org_items = self.org_session[-num_org_items:]
-
-            taskend_word = "表示任务完成" if target_lang == 'zh' else "indicate task finished"
-            taskend_word_2 = "调用结束工具" if target_lang == 'zh' else "call the finishing tool"
-
-            system = MaicaSessionItem(
-                "system",
-                agents_md() + _Bt(
-f"""\
-你接下来会收到一组对话历史和一则任务指示.
-根据核心模型的回答, 调用工具, 代替核心模型执行操作.
-最终你应该通过调用工具的方式{taskend_word}. 如果该问题不需要工具, 你可以直接{taskend_word_2}.\
-""",
-f"""\
-You will recieve rounds of conversation history and a task instruction.
-Use tools according to core model's response, to perform actions for it.
-Finally you should {taskend_word} with a corresponding tool. If the message does not require tools to answer, you can {taskend_word_2} directly.\
-"""
-                ),
-            )
-            self.mt_session.append(system)
-
-            self.mt_session.extend(org_items)
-
-        if num_org_rnds > 1:
-            multirnd_inst = "\n仅依据最后一轮对话调用工具. 提供的更早轮次仅用于理解上下文, 不作为调用工具的依据." if target_lang == 'zh'\
-            else "\nOnly call tools according to the last round of conversation. Earlier rounds are just for context understanding, not basis of calling tools."
-        else:
-            multirnd_inst = ""
-
-        # We're creating a new query_item here, since we don't need known_info
-        query_item = MaicaSessionItem(
-            "user",
-            _Bt(
-f"""\
-<task>
-观察以上对话历史记录, 并调用工具.{multirnd_inst}
-除非工具说明允许, 否则不要调用未经显式指示的工具.
-每个工具最多调用一次.\
-""",
-f"""\
-<task>
-Observe the conversation history, and make tool calls accordingly.{multirnd_inst}
-Do not use tools without explicit request, unless the tool description allows you to.
-Do not use any tool more than once.\
-""",
-            ),
-            target_lang=target_lang,
+        # Quote each message so embedded newlines cannot introduce another speaker or turn.
+        lines = [
+            f"{item.role}: {orjson.dumps(to_str(item.content, target_lang)).decode()}"
+            for item in dialogue[-num_items:]
+        ]
+        query = _Bt()
+        if len(lines) > 2:
+            query += _Bt("## 上文 (仅供参考)\n", "## Earlier turns (context only)\n") + "\n".join(lines[:-2]) + "\n\n"
+        query += _Bt("## 本轮对话\n", "## Current turn\n") + "\n".join(lines[-2:])
+        query += _Bt(
+            "\n\n请调用本轮所需的工具. 若本轮无需操作, 只调用 `agent_finished`.",
+            "\n\nCall the tools needed for this turn. If no action is needed, call only `agent_finished`.",
         )
-        self.mt_session.append(query_item)
+
+        prompt = agents_md() + _Bt(
+"""\
+你会收到用户 (`user`) 与核心模型 (`assistant`) 的对话记录. 核心模型的回复已经发出, 请代为执行游戏操作, 使角色言行一致.
+
+- 以本轮 `assistant` 的回复为准. 结合用户的话和上文理解角色的行动和意图.
+- 按角色的意图选择工具. 如果选项无法完全匹配, 优先选能达到相近效果的一项. 确实没有合适的选项时按工具说明处理.
+- 调整好感度, 写入记忆等按工具说明结合本轮对话独立判断.
+- 只输出工具调用. 每个工具最多调用一次, 全部完成后调用 `agent_finished`.\
+""",
+"""\
+You will receive a transcript between the player (`user`) and the core model (`assistant`). The reply has already been sent. Use tools to make the character's in-game actions match her words.
+
+- Follow the current `assistant` reply. Use the player's words and earlier turns to understand the character's actions and intent.
+- Choose tools that fit the character's intent. If there is no exact match, prefer an option with a similar effect. If none is suitable, follow the tool description.
+- Evaluate affection and memory updates independently using the current exchange and the tool descriptions.
+- Only make tool calls. Call each tool at most once, then call `agent_finished` when all actions are complete.\
+""",
+        )
+        self.mt_session.append(MaicaSessionItem("system", prompt))
+        self.mt_session.append(MaicaSessionItem("user", query, target_lang=target_lang))
 
     async def _query_response(self):
         self._construct_tools()
