@@ -42,7 +42,7 @@ class SessionPersistent(DbBoundObject, SessionPersistentMixin, SessionPersistent
     def validate(self, *args, **kwargs):
         self._conclude_extra_sf()
 
-        if (li := len(self.form_info(where='temp'))) > 32:
+        if (li := len(self._merge_temp_info(set()))) > 32:
             raise MaicaInputWarning(f"Length of temp sf exceeded 32: {li}")
 
         return super().validate(*args, **kwargs)

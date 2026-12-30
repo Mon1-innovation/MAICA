@@ -2,6 +2,7 @@
 # 暂时保留 MAICA_EMBEDDING_DIMS=4096。当前内存开销可接受，4096 维在初排上仍有优势。
 # 常规组 128 题中，4096 / 2048 / 1536 维的首位命中数分别为 114 / 109 / 108。
 # 三种维度重排后 Top2 命中数相同（常规组 125/128，压力组 195/248）。
+# 上述数字来自加入节日归档与生日回归问题之前的题集。
 # 向量按内容去重。定时任务每小时检查一次，移除超过 MAICA_ROTATE_VECTOR 保留期
 # （默认 168 小时）未更新的用户存档所持有的引用，并回收不再被引用的向量。
 #
@@ -78,12 +79,15 @@ CASES = [
     ("独立训练", "MAICA是否使用商业模型？", "Does MAICA rely on commercial AI?"),
     ("真名是", "用户的真实姓名", "What is the player's real name?"),
     ("{player_name}的生日是", "我的出生日期是什么？", "When is my birthday?"),
+    ("{player_name}的生日是", "你还记得我的生日吗？", "Do you remember my birthday?"),
+    ("最近给{player_name}庆祝了生日", "莫妮卡最近陪我过生日了吗？", "Did Monika recently celebrate my birthday with me?"),
     ("住在Hangzhou", "用户的所在地区", "Which city do I live in?"),
     ("都喜欢雨", "下雨天我们俩都喜欢吗？", "Do we both enjoy rainy days?"),
     ("画过", "我给莫妮卡画过画像吗？", "Have I ever drawn Monika?"),
     ("一起看过雪", "我们有没有一起赏过雪？", "Have we seen snow together?"),
     ("誓约戒指", "我们戴过什么定情信物？", "Do we have matching rings?"),
-    ("圣诞节", "我们一起过圣诞了吗？", "Have we spent Christmas together?"),
+    ("最近一起过了圣诞节", "我们最近一起过圣诞了吗？", "Have we spent Christmas together recently?"),
+    ("一起过了2次圣诞节", "我们一起过了几个圣诞节？", "How many Christmases have we spent together?"),
     ("一起过情人节", "我跟莫妮卡一起过过情人节吗？", "Have we celebrated Valentine's Day together?"),
     ("恐怖作品", "用户对恐怖片的态度", "Do I enjoy horror movies?"),
     ("说唱", "我平常听不听说唱音乐？", "Am I a fan of rap?"),
@@ -173,6 +177,10 @@ def sample(lang, stress=False):
             "_mas_pm_eye_color": "棕色" if lang == "zh" else "brown",
             "_mas_pm_hair_color": "黑色" if lang == "zh" else "black",
             "_mas_d25_spent_d25": True,
+            "_mas_f14_spent_f14": False,
+            "_mas_player_bday_spent_time": True,
+            "_mas_bday_said_happybday": False,
+            "_mas_history_archives": {"2024": {"d25.actions.spent_d25": True}},
         }
     )
     facts = save._conclude_basic_sf("pers", lang) + save._conclude_suppl_sf()

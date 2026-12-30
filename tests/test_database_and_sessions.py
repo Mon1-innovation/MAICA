@@ -231,6 +231,70 @@ def test_db_bound_object_loads_blank_text_as_empty_content() -> None:
     assert persistent.content == {}
 
 
+def test_db_reload_replaces_stored_content_and_keeps_request_state(monkeypatch) -> None:
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        monkeypatch.setattr(DatabaseUtils, "SessionData", async_sessionmaker(engine, expire_on_commit=False))
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(SqlBaseData.metadata.create_all)
+
+            fsc = FullSocketsContainer()
+            fsc.maica_settings.verification.user_id = 1
+            save = SessionPersistent(1, fsc)
+            save.load({"mas_playername": "Old name"})
+            save.content_temp = {"mas_playername": "This request"}
+            await save.from_db()  # Newly created row with NULL content.
+            assert save.text == "" and save.content == {}
+            assert save.pname == "This request"
+
+            stored = {"mas_playername": "Saved name"}
+            save.load(stored)
+            await save.to_db(skip_sync=True)
+            await save.from_db()
+            assert save.content == stored and save.pname == "This request"
+            save.on_acquire()
+            assert save.pname == "Saved name"
+
+            triggers = SessionTrigger(1, fsc)
+            await triggers.to_db(skip_sync=True)  # Explicitly cleared row with blank text.
+            triggers.load([{"template": "common_affection_template", "name": "alter_affection"}])
+            triggers.content_temp = [{"template": "memory_writeback_template", "name": "write_memory"}]
+            assert {t.name for t in triggers._get_triggers()} == {"alter_affection", "write_memory"}
+            await triggers.from_db()
+            assert triggers.text == "" and triggers.content == []
+            assert [t.name for t in triggers._get_triggers()] == ["write_memory"]
+            triggers.clear()
+            assert triggers.content_temp == [] and triggers._get_triggers() == []
+
+            session = MaicaSession(1, fsc)
+            session.append(MaicaSessionItem("user", "Stale message"))
+            await session.from_db()
+            assert not session and session.content == [] and session.text == ""
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(("cls", "invalid", "temporary"), [
+    (SessionPersistent, {"mas_player_additions": "invalid"}, {"mas_playername": "This request"}),
+    (SessionTrigger, [{}], [{"template": "memory_writeback_template", "name": "write_memory"}]),
+])
+def test_rejected_upload_discards_only_the_uploaded_content(cls, invalid, temporary) -> None:
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.verification.user_id = 1
+    obj = cls(1, fsc)
+    obj.content_temp = temporary
+    obj.load(invalid)
+    with pytest.raises(MaicaInputWarning):
+        asyncio.run(obj.to_db(skip_sync=True))
+    assert obj.text == "" and obj.content == type(invalid)()
+    assert obj.content_temp == temporary
+    obj.reset()
+    assert obj.content_temp == type(temporary)()
+
+
 def test_trigger_table_supports_frontend_managed_session_minus_one() -> None:
     async def scenario() -> None:
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -320,13 +384,23 @@ def test_persistent_info_accepts_explicit_target_language() -> None:
 def test_temp_info_limit_does_not_count_persistent_basic_fields() -> None:
     fsc = FullSocketsContainer()
     persistent = SessionPersistent(fsc=fsc)
-    persistent.content = {"mas_playername": "Persistent Player"}
+    persistent.content = {
+        "mas_playername": "Persistent Player",
+        "mas_player_additions": ["Persistent item"],
+    }
     persistent.content_temp = {
-        "mas_player_additions": [f"Temporary item {index}" for index in range(27)]
+        "mas_player_additions": [f"Temporary item {index}" for index in range(32)]
     }
 
     persistent.validate()
+    persistent.validate()
     assert len(persistent.form_info(where="temp")) == 32
+    assert "Persistent item" not in persistent.form_info(where="temp")
+    assert len(persistent.content_temp["mas_player_additions"]) == 32
+
+    persistent.content_temp["mas_player_additions"].append("One more item")
+    with pytest.raises(MaicaInputWarning, match="exceeded 32: 33"):
+        persistent.validate()
 
 
 def test_monika_nickname_rejects_non_string_values() -> None:

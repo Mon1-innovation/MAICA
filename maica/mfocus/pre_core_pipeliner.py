@@ -196,8 +196,7 @@ async def pre_core_pipelines(
             fsc.maica_settings.prompt_system_writable
             and zsco.generic_helper
         ):
-            res_set = await zsco.generic_helper.search(session_item.content)
-            session_item.context.generic_help = list(res_set)
+            session_item.context.generic_help = await zsco.generic_helper.search(session_item.content)
 
 
     # Finally, form all these together

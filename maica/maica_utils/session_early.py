@@ -14,6 +14,7 @@ from random import sample
 from dateutil.relativedelta import relativedelta
 from .maica_utils import *
 from .agent_tools import *
+from .mas_history import holiday_facts
 
 if TYPE_CHECKING:
     from maica.maica_utils import FullSocketsContainer
@@ -45,15 +46,12 @@ class SessionPersistentMixin():
 
         # Specifically handling additions
         if key == "mas_player_additions":
-            v = v or []
-
-            # We require this being list, since strings are also iterable
-            if not isinstance(vp := _read_perm(key), Optional[list]):
+            vp = _read_perm(key)
+            if not isinstance(v, Optional[list]) or not isinstance(vp, Optional[list]):
                 raise MaicaInputWarning("mas_player_additions must be a list of strings")
-            if vp:
-                v += vp
-
-            # We also enforce this through the following check in _conclude_extra_sf
+            # Validation may trim the result. Never append permanent facts to the request itself.
+            # Human: It's good we can finally sort this out
+            return (v or []) + (vp or [])
 
         elif v is None:
             v = _read_perm(key)
@@ -313,46 +311,7 @@ class SessionPersistentMixin():
         if data1:
             _ap('{player_name}希望来到太空教室和莫妮卡在一起.', "{player_name} would like to cross over to be together with Monika.")
 
-        # Holidays
-        
-        data1 = _rf('_mas_o31_tt_count')
-        if data1:
-            _ap('莫妮卡与{player_name}一起过了万圣节, 并要到了糖果.', "Monika and {player_name} have gone trick-or-treating on Halloween.")
-        elif not data1 and data1 is not None:
-            _ap('莫妮卡和{player_name}还没有在万圣节要过糖果.', "Monika and {player_name} haven't gone trick-or-treating on Halloween yet.")
-        
-        data1 = _rf('_mas_d25_spent_d25')
-        if data1:
-            _ap('莫妮卡与{player_name}一起过了圣诞节.', "Monika and {player_name} have spent Christmas together.")
-        else:
-            _ap('莫妮卡和{player_name}还没有一起过圣诞节.', "Monika and {player_name} haven't spent Christmas together yet.")
-        
-        data1 = _rf('_mas_nye_spent_nye')
-        data2 = _rf('_mas_nye_spent_nyd')
-        if any((data1, data2)):
-            _ap('莫妮卡与{player_name}一起过了新年.', "Monika and {player_name} have spent New Year's Eve together.")
-        else:
-            _ap('莫妮卡和{player_name}还没有一起过新年.', "Monika and {player_name} haven't spent New Year's Eve together yet.")
-        
-        data1 = _rf('_mas_player_bday_spent_time')
-        if data1:
-            _ap('莫妮卡给{player_name}庆祝过生日.', "Monika has celebrated {player_name}'s birthday.")
-        else:
-            _ap('莫妮卡还没有庆祝过{player_name}的生日.', "Monika hasn't celebrated {player_name}'s birthday yet.")
-        
-        data1 = _rf('_mas_f14_spent_f14')
-        if data1:
-            _ap('莫妮卡与{player_name}一起过了情人节.', "Monika and {player_name} have spent Valentine's day together.")
-        else:
-            _ap('莫妮卡和{player_name}还没有一起过情人节.', "Monika and {player_name} haven't spent Valentine's day together yet.")
-        
-        data1 = _rf('_mas_bday_said_happybday')
-        if data1:
-            _ap('{player_name}庆祝过莫妮卡的生日.', "{player_name} has celebrated Monika's birthday.")
-        else:
-            _ap('{player_name}还没有给莫妮卡庆过生.', "{player_name} hasn't celebrated Monika's birthday yet.")
-
-        # Holidays end
+        result.extend(holiday_facts(_rf))
         
         data1 = _rf('_mas_pm_religious')
         if data1:
@@ -997,6 +956,7 @@ class SessionPersistentMixin():
         where: Literal['all', 'pers', 'temp'] = 'all',
         target_lang: Optional[TargetLangType] = None,
     ) -> Set:
+        """Specially, _conclude_suppl_sf is mutated if where=temp. So where=temp is NOT equivalent with no savefile_access."""
         target_lang = target_lang or self.fsc.maica_settings.basic.target_lang
         conclusion = []
         conclusion.extend(self._conclude_basic_sf(where, target_lang))
@@ -1009,6 +969,35 @@ class SessionPersistentMixin():
             conclusion_strs.add(to_str(i, target_lang))
 
         return conclusion_strs
+
+    def _merge_temp_info(self, hits: set[str]) -> set[str]:
+        """Recompute dependent facts after per-key overrides, keeping unrelated facts out of retrieval."""
+        if not self.content_temp:
+            return hits
+
+        # Compare in the index language, which can differ from the request language.
+        lang = self.read_key("target_lang", "pers") or self.fsc.maica_settings.basic.target_lang
+        stored = self.form_info("pers", lang)
+        effective = self.form_info("all", lang)
+        supplied = self.form_info("temp", lang)
+
+        # A temporary flag can change a count derived from permanent history.
+        # Keep explicit temporary facts even when they repeat the stored value.
+
+        # So now the form_info is behaving kinda differently, since we introduced "count"
+        # Like, form_info("all") could provide a sum in some lines, which is different with either part
+
+        # Then, what is this expression
+        # effective - stored = mutated sums (correct)
+        # hits | supplied = hits plus temp
+        # (...) & effective = hits + temp - incorrect sums
+        # (...) | (...) = hits + temp - incorrect sums + mutated sums (correct)
+
+        # And, mutated numbers MUST be caused by temp, so it actually follows the behavior
+        # Clever design.
+
+        # This is only used in 0/1 mode, 2 (RAG only) ignores temps
+        return ((hits | supplied) & effective) | (effective - stored)
     
     def _chk_len(self, data: list[str]):
         if len(data) > 512:

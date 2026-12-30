@@ -62,6 +62,7 @@ class DbBoundObject(CheckDestroyed):
     """To properly reset self. Override if necessary."""
 
     def clear(self):
+        """Normally it's designed to clear temporary/misc data together, still depends on how you override it."""
         self.text: str = ''
         self.content: Union[dict, list] = self._empty()
 
@@ -77,7 +78,7 @@ class DbBoundObject(CheckDestroyed):
         self.reset()
 
     def load(self, item: list | dict | str):
-        """Load from item, like uploading or what."""
+        """Load from python object / string, blank for empty. Easy."""
         if not isinstance(item, str):
             self.text = orjson.dumps(item).decode()
             self.content = item
@@ -143,11 +144,11 @@ class DbBoundObject(CheckDestroyed):
             # So, we run post_upload checks here
             try:
                 self.validate()
-            except CommonMaicaException:
-                self.clear()
-                raise
             except Exception as exc:
-                self.clear()
+                # Discard the rejected upload without resetting the current request.
+                self.load("")
+                if isinstance(exc, CommonMaicaException):
+                    raise
                 raise MaicaInputWarning(f"Invalid {self.i_name} content: {exc}") from exc
 
         # Ensure row exists
@@ -186,10 +187,8 @@ class DbBoundObject(CheckDestroyed):
 
             obj = await dbs.scalar(stmt)
 
-            if obj.content:
-                self.load(obj.content)
-            else:
-                self.clear()
+            # Use the same subclass hooks for empty rows and populated rows.
+            self.load(obj.content or "")
 
     def destroy(self):
         if not self.is_destroyed:

@@ -1,6 +1,7 @@
 import asyncio
 import datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import sqlalchemy
 import pytest
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from maica.maica_utils import (
     DatabaseUtils,
     FullSocketsContainer,
+    G,
     MaicaDbError,
     SessionPersistent,
     SqlBaseData,
@@ -16,7 +18,9 @@ from maica.maica_utils import (
     SqlVectorReference,
 )
 from maica.maica_utils.connection_mixin import MilvusSearchMixin
+from maica.maica_http import ShortConnHandler
 from maica.initializer.migrations.migration_5 import _is_reference_collection
+from maica.mfocus.agent_modules import AgentTools
 
 
 class FakeEmbeddingConnection:
@@ -83,7 +87,10 @@ def test_reference_collection_schema_check_includes_vector_dimensions() -> None:
     assert not _is_reference_collection(description, 1024)
 
 
-def test_vectors_are_shared_and_deleted_after_the_last_reference() -> None:
+def test_vectors_are_shared_and_deleted_after_the_last_reference(monkeypatch) -> None:
+    # The simulated delete failure logs a warning even when this suite runs without app initialization.
+    monkeypatch.setattr(G.A, "DEBUG_WARNS", "0")
+
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         old_factory = DatabaseUtils.SessionData
@@ -113,7 +120,7 @@ def test_vectors_are_shared_and_deleted_after_the_last_reference() -> None:
                 assert len(refs) == 3
 
             results = await store.embed_search(embedding, ["query"], **second_scope)
-            assert results == {"shared"}
+            assert results == ["shared"]
 
             store.fail_deletes = True
             await store.cross_insert(embedding, [], **first_scope)
@@ -141,7 +148,7 @@ def test_vectors_are_shared_and_deleted_after_the_last_reference() -> None:
                 user_id=-1,
                 chat_session_num=0,
             )
-            assert results == {"backend data"}
+            assert results == ["backend data"]
 
             collision_hash = store._content_hash("collision input")
             store.vectors[collision_hash] = {"raw_text": "different text", "vector": [1.0]}
@@ -282,6 +289,73 @@ def test_vector_search_rebuilds_scope_from_persistent_archive() -> None:
     asyncio.run(scenario())
 
 
+def test_vector_only_memory_keeps_milvus_rank_and_first_occurrence() -> None:
+    store = FakeVectorStore()
+    store._reference_hashes = AsyncMock(return_value={"ref"})
+    store.search = AsyncMock(return_value=[[
+        {"distance": score, "entity": {"raw_text": text}}
+        for score, text in [(0.96, "Zebra"), (0.86, "Apple"), (0.75, "Zebra"), (0.45, "Book"), (0.44, "Other")]
+    ]])
+    fsc = FullSocketsContainer()
+    fsc.maica_settings.verification.user_id = 1
+    fsc.maica_settings.extra.mf_sf_access_impl = 2
+    fsc.vector_pool = store
+    fsc.embedding_conn = FakeEmbeddingConnection()
+    save = SessionPersistent(1, fsc)
+    save._sync_vectors_from_db = AsyncMock()
+    save.content_temp = {"mas_player_additions": ["Temporary memory"]}
+
+    text, facts = asyncio.run(AgentTools(fsc, save).persistent_acquire("query"))
+    assert facts == ["Zebra", "Apple", "Book"]
+    assert text.endswith("Zebra; Apple; Book")
+    assert store.search.await_args.kwargs["limit"] == 5
+    store.search.return_value = []
+    assert asyncio.run(save.filter_vector("query")) == []
+
+
+def test_holiday_archive_round_trip_and_temporary_overrides(monkeypatch) -> None:
+    async def scenario():
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        monkeypatch.setattr(DatabaseUtils, "SessionData", async_sessionmaker(engine, expire_on_commit=False))
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(SqlBaseData.metadata.create_all)
+
+            fsc = FullSocketsContainer()
+            fsc.maica_settings.verification.user_id = 1
+            fsc.vector_pool = FakeVectorStore()
+            fsc.embedding_conn = FakeEmbeddingConnection()
+            upload = ShortConnHandler._sf_m.model_validate_json(
+                '{"access_token":"test","chat_session":1,"content":{"_mas_d25_spent_d25":false,'
+                '"_mas_history_archives":{"2025":{"d25.actions.spent_d25":true}}}}'
+            )
+            saved = SessionPersistent(upload.chat_session, fsc)
+            saved.load(upload.content)
+            await saved.to_db(skip_sync=True)
+            await saved.to_vector()
+
+            active = SessionPersistent(1, fsc)
+            active.content_temp = {"_mas_d25_spent_d25": True}
+            candidates = await active._candidate_documents("圣诞节", None)
+            assert {s for s in candidates if "圣诞节" in s} == {
+                "莫妮卡与{player_name}最近一起过了圣诞节.",
+                "莫妮卡与{player_name}一起过了2次圣诞节.",
+            }
+            indexed = await active.filter_vector("圣诞节", topk=100)
+            assert {s for s in indexed if "圣诞节" in s} == {"莫妮卡与{player_name}一起过了1次圣诞节."}
+            assert active.content == upload.content
+
+            other = SessionPersistent(2, fsc)
+            assert await other._candidate_documents("圣诞节", None) == []
+            other.content_temp = {"_mas_d25_spent_d25": True}
+            assert await other._candidate_documents("圣诞节", None) == ["莫妮卡与{player_name}最近一起过了圣诞节."]
+            assert await other.filter_vector("圣诞节") == []
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
 def test_vector_search_does_not_repopulate_deleted_empty_archive() -> None:
     async def scenario():
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -308,7 +382,7 @@ def test_vector_search_does_not_repopulate_deleted_empty_archive() -> None:
                 chat_session_num=1,
             )
 
-            assert await persistent.filter_vector("query") == set()
+            assert await persistent.filter_vector("query") == []
             async with DatabaseUtils.SessionData() as dbs:
                 refs = (await dbs.scalars(sqlalchemy.select(SqlVectorReference))).all()
 

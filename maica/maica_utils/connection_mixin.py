@@ -273,12 +273,12 @@ class MilvusSearchMixin():
         chat_session_num: int,
         topk: int = 5,
         cfd_min: float = 0.45,
-    ):
-        """Embed and search."""
+    ) -> list[str]:
+        """Embed and search, as its name. Also keeps order now."""
 
         reference_hashes = await self._reference_hashes(user_id, chat_session_num)
         if not reference_hashes:
-            return set()
+            return []
 
         embed_res = await self._embed(embedding_conn, data)
         embedded_query = [i[1] for i in embed_res]
@@ -297,17 +297,19 @@ class MilvusSearchMixin():
             consistency_level="Strong",
         )
         
+        if not search_res:
+            return []
         prio_max = ceil(topk / len(search_res))
-        res_set: Set[str] = set()
+        hits: dict[str, None] = {}
 
         _distances = []
         for result_group in search_res:
             for d in result_group[:prio_max]:
                 _distances.append(d["distance"])
                 if d["distance"] >= cfd_min:
-                    res_set.add(d["entity"]["raw_text"])
+                    hits[d["entity"]["raw_text"]] = None
 
         sync_messenger(info=f"Vector searching found {len(_distances)} results" + (f", distance range {min(_distances)}~{max(_distances)}" if _distances else ""), type=MsgType.DEBUG)
-        sync_messenger(info=f"{len(res_set)} results adopted", type=MsgType.DEBUG)
+        sync_messenger(info=f"{len(hits)} results adopted", type=MsgType.DEBUG)
 
-        return res_set
+        return list(hits)

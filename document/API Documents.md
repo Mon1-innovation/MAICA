@@ -1167,7 +1167,7 @@ query可以携带临时的触发器表, 并临时添加到上传的触发器表.
 ```
 mas_playername #str
 mas_monikaname #str
-mas_player_bday #tuple["yyyy", "mm", "dd"]
+mas_player_bday #list[int] [year, month, day]
 mas_affection #int
 mas_geolocation #str
 mas_player_additions #["[player]喜欢吃寿司.", "[player]喜欢初音未来.", "[player]不喜欢猫"]
@@ -1278,9 +1278,11 @@ _mas_gender == " "	"M" for male "F" for female and "X" for Gender Neutral
 _mas_bday_said_happybday
 _mas_f14_spent_f14
 _mas_nye_spent_nye
+_mas_nye_spent_nyd
 _mas_player_bday_spent_time
 _mas_d25_spent_d25
 _mas_o31_tt_count
+_mas_history_archives
 sessions
 ```
 
@@ -1308,6 +1310,18 @@ sessions
 
 原理上, 上传的存档json可以包含冗余的条目, 但其整体格式必须是完整可读的json.
 
+> _mas_history_archives被用于读取"共度节日"的历史归档, 其是一个dict[int, dict].  
+> 例如以下存档数据:
+> ```json
+> {
+>     "_mas_d25_spent_d25": true,
+>     "_mas_history_archives": {
+>         "2024": {"d25.actions.spent_d25": true},
+>         "2025": {"d25.actions.spent_d25": false}
+>     }
+> }
+> ```
+> 被视为"共度两次圣诞节, 近期过了圣诞节".
 
 # 附录2 MAICA标准触发器表格式:
 

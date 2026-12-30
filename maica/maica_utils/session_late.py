@@ -62,10 +62,10 @@ class SessionPersistentLlmMixin():
         await self.to_vector(_data=data, target_lang=target_lang)
 
 
-    async def filter_vector(self, query: str, topk: int = 5) -> Set:
-        """Embed and search query from milvus."""
+    async def filter_vector(self, query: str, topk: int = 5) -> list[str]:
+        """Basically further wrapped embed_search. Also keeps order now."""
         vector_pool = self.fsc.vector_pool
-        if not self.fsc.is_vector_ready:
+        if not self.fsc.is_vector_ready or not self.fsc.maica_settings.basic.savefile_access:
             return []
 
         user_id = self.fsc.maica_settings.verification.user_id
@@ -73,7 +73,7 @@ class SessionPersistentLlmMixin():
 
         await self._sync_vectors_from_db()
 
-        res_set = await vector_pool.embed_search(
+        return await vector_pool.embed_search(
             embedding_conn=self.fsc.embedding_conn,
             data=[query],
             user_id=user_id,
@@ -81,27 +81,31 @@ class SessionPersistentLlmMixin():
             topk=topk,
         )
 
-        return res_set
+    async def _candidate_documents(self, query: str, documents: Iterable[str] | None) -> list[str]:
+        """Used in reranker & llm impl."""
+        # Behavior inherit. Only initiatively get rag result if no docs provided
+        if documents is not None:
+            return list(documents)
+        # And if no rag at all, fall back to complete scan as described
+        if not self.fsc.is_vector_ready:
+            return list(self.form_info())
+
+        hits = await self.filter_vector(query, 10)
+        if not self.content_temp:
+            return hits
+        # Here we replace nums with correct sums. See session_early
+        merged = self._merge_temp_info(set(hits))
+        # Keep surviving hits in rank order, then append unranked temporary facts.
+        return [hit for hit in hits if hit in merged] + sorted(merged.difference(hits))
 
 
-    async def filter_reranker(self, query: str, documents: Optional[set] = None, topk: int = 2) -> list:
+    async def filter_reranker(self, query: str, documents: Iterable[str] | None = None, topk: int = 2) -> list:
         """More precisely filter results, suggest using filter_vector first."""
         reranking_conn = self.fsc.reranking_conn
         if not self.fsc.is_reranking_ready:
             return []
 
-        if (
-            documents is None
-            and self.fsc.is_vector_ready
-        ):
-            documents = await self.filter_vector(query, 10)
-            # We include full extras since there's no other way
-            documents |= self.form_info(where='temp')
-
-        elif documents is None:
-            documents = self.form_info()
-
-        documents = list(documents)
+        documents = await self._candidate_documents(query, documents)
 
         if not documents:
             return []
@@ -129,7 +133,7 @@ class SessionPersistentLlmMixin():
         return res_list
 
 
-    async def filter_llm(self, query: str, documents: Optional[set] = None, topk: int = 3) -> list:
+    async def filter_llm(self, query: str, documents: Iterable[str] | None = None, topk: int = 3) -> list:
         """Traditional MFocus sfe implementation."""
         session = MaicaSession()
         target_lang = self.fsc.maica_settings.basic.target_lang
@@ -137,17 +141,7 @@ class SessionPersistentLlmMixin():
         session_num = self.fsc.maica_settings.temp.chat_session
         conn = self.fsc.mnerve_conn or self.fsc.mfocus_conn
 
-        if (
-            documents is None
-            and self.fsc.is_vector_ready
-        ):
-            documents = await self.filter_vector(query, 10)
-            documents |= self.form_info(where='temp')
-
-        elif documents is None:
-            documents = self.form_info()
-
-        documents = list(documents)
+        documents = await self._candidate_documents(query, documents)
 
         if not documents:
             return []
