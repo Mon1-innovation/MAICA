@@ -398,6 +398,7 @@ def validate_config():
         "OPENAI_TIMEOUT": (0, None),
         "EMBEDDING_DIMS": (1, None),
         "F2B_COUNT": (1, None),
+        "KEEP_USAGE": (0, None),
         "KEEP_MVISTA": (0, None),
         "GC_SESSIONS": (0, None),
         "ROTATE_MSCACHE": (0, None),

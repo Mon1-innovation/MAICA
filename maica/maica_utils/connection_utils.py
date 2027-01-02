@@ -21,6 +21,7 @@ from .setting_utils import *
 from .fsc_early import *
 from .locater import *
 from .connection_mixin import MilvusSearchMixin
+from .usage_utils import record_model_usage
 
 def pkg_init_connection_utils():
     pass
@@ -203,6 +204,8 @@ class AiConnectionManager(AsyncCreator):
             await asyncio.wait_for(task_stream_resp, timeout=int(G.A.OPENAI_TIMEOUT) if G.A.OPENAI_TIMEOUT != '0' else None)
 
             resp = task_stream_resp.result()
+            if not hasattr(resp, "__aiter__"):
+                record_model_usage(self, resp)
 
         except openai.InternalServerError as oe:
             if not swallow:
@@ -255,6 +258,7 @@ class AiConnectionManager(AsyncCreator):
         task_resp = asyncio.create_task(self.client.embeddings.create(**mixed_kwargs))
         await asyncio.wait_for(task_resp, timeout=int(G.A.OPENAI_TIMEOUT) if G.A.OPENAI_TIMEOUT != '0' else None)
         resp = task_resp.result()
+        record_model_usage(self, resp, input_only=True)
 
         return resp
     
@@ -283,6 +287,7 @@ class AiConnectionManager(AsyncCreator):
 
         await asyncio.wait_for(task_resp, timeout=int(G.A.OPENAI_TIMEOUT) if G.A.OPENAI_TIMEOUT != '0' else None)
         resp = task_resp.result()
+        record_model_usage(self, resp, input_only=True)
 
         return resp
 

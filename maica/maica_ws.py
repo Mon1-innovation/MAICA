@@ -271,6 +271,7 @@ class WsCoroutine(NoWsCoroutine):
         chat_session = self.settings.temp.chat_session = ws_config.chat_session
 
         async with (
+            usage_scope(self.settings.verification.user_id),
             acquire_dbo("persistent", self.fsc) as sp,
             acquire_dbo("trigger", self.fsc) as st,
             acquire_session(self.fsc) as session,

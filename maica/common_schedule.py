@@ -23,6 +23,11 @@ class CommonScheduler():
         self.schedule = AsyncIOScheduler()
         if involve_chat:
             self.schedule.add_job(
+                self.rotate_usage,
+                trigger=IntervalTrigger(hours=1),
+                id='rotate_usage',
+            )
+            self.schedule.add_job(
                 self.rotate_ms_cache,
                 trigger=IntervalTrigger(hours=1),
                 id='rotate_ms_cache',
@@ -49,6 +54,19 @@ class CommonScheduler():
                 id='rotate_mtts_cache'
             )
         self.schedule.start()
+
+    @Decos.log_task
+    async def rotate_usage(self):
+        """Keep N server calendar days including today, or all days for zero."""
+        keep_days = int(G.A.KEEP_USAGE)
+        if keep_days > 0:
+            earliest = datetime.date.today() - datetime.timedelta(days=keep_days - 1)
+            async with DatabaseUtils.SessionData.begin() as dbs:
+                result = await dbs.execute(sqlalchemy.delete(SqlUsageStatistics).where(
+                    SqlUsageStatistics.day < earliest
+                ))
+
+            sync_messenger(info=f'Removed {result.rowcount} usage statistics rows', type=MsgType.LOG)
 
     @Decos.log_task
     async def rotate_ms_cache(self):

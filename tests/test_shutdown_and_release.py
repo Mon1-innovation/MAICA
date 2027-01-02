@@ -286,6 +286,12 @@ def test_config_validation_is_offline_and_reports_invalid_values(monkeypatch) ->
         maica_starter.validate_config()
 
     values["MAICA_TOS_IDS"] = "0"
+    values["MAICA_KEEP_USAGE"] = "-1"
+    with pytest.raises(RuntimeError, match="MAICA_KEEP_USAGE"):
+        maica_starter.validate_config()
+    values["MAICA_KEEP_USAGE"] = "0"
+    maica_starter.validate_config()
+
     values["MAICA_ROTATE_VECTOR"] = "not-an-integer"
     with pytest.raises(RuntimeError, match="MAICA_ROTATE_VECTOR"):
         maica_starter.validate_config()

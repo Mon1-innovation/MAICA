@@ -360,8 +360,6 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
                     
                     # Common tools here
                     case _:
-                        tool = getattr(toolbox, tool_name)
-
                         # We designed all tools to return Tuple[readable_result, actual_values]
                         # Item should not be added to final results if actual_values bool is false.
 
@@ -373,7 +371,7 @@ Finally you should {taskend_word} with a corresponding tool. If the message does
                         # Calling event_acquire in mf_const_tools does not force disp, since "Today is not special event"
                         # is normally not necessary.
 
-                        text, body = await tool(**arguments, force_disp=True)
+                        text, body = await toolbox.call(tool_name, **arguments, force_disp=True)
 
                         # Now we have an extending mech
                         extend_required = False

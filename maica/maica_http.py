@@ -346,7 +346,10 @@ class ShortConnHandler(View):
         """POST"""
         query = await self.wrapped_validate(self._sf_m, await request.get_json())
 
-        async with acquire_dbo("persistent", self.fsc) as persistent:
+        async with (
+            usage_scope(self.settings.verification.user_id),
+            acquire_dbo("persistent", self.fsc) as persistent,
+        ):
             persistent.load(query.content)
 
             # We'll need a target lang here for embedding in correct language

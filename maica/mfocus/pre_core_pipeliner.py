@@ -158,13 +158,13 @@ async def pre_core_pipelines(
                 for tool_name in ("time_acquire", "event_acquire"):
                     # By this const param, we mark this tool query is sent by mf_const_tools which may affect tools' behavior
                     # All mf tools are enforced to accept **kwrags, so this is fine even when it does nothing
-                    tools_results[tool_name] = await getattr(toolbox, tool_name)(const=True)
+                    tools_results[tool_name] = await toolbox.call(tool_name, const=True)
 
             if mf_const_tools >= 2:
 
                 sync_messenger(info="MFocus calling mf_const_tools level 2", type=MsgType.DEBUG)
                 for tool_name in ("date_acquire", "weather_acquire"):
-                    tools_results[tool_name] = await getattr(toolbox, tool_name)(const=True)
+                    tools_results[tool_name] = await toolbox.call(tool_name, const=True)
 
             if (
                 mf_const_sf_access >= 1
@@ -172,7 +172,7 @@ async def pre_core_pipelines(
             ):
                 sync_messenger(info="MFocus calling mf_const_sf_access", type=MsgType.DEBUG)
                 tool_name = "persistent_acquire"
-                text, body = await getattr(toolbox, tool_name)(query=session_item.content, const=True)
+                text, body = await toolbox.call(tool_name, query=session_item.content, const=True)
                 
                 sync_messenger(info=f"MFocus mf_const_sf_access responded: {text}", type=MsgType.INFO)
                 tools_results[tool_name] = (text, body)

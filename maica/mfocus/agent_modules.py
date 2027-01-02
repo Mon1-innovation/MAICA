@@ -10,10 +10,13 @@ from typing import *
 from dateutil import parser
 from maica.mtools import *
 from maica.maica_utils import *
+from maica.maica_utils.usage_utils import track_call
 
 _Bt = BilingualText
 type DayFormat = Tuple[datetime.date, int]
 type DaysFormat = List[DayFormat]
+
+AUDITED_TOOLS = ("weather_acquire", "search_internet")
 
 agent_tools = (
     'time_acquire',
@@ -85,6 +88,14 @@ class AgentTools():
     def __init__(self, fsc: FullSocketsContainer, sp: SessionPersistent):
         self.fsc = fsc
         self.sp = sp
+
+    async def call(self, tool_name: str, /, **kwargs):
+        async def invoke():
+            return await getattr(self, tool_name)(**kwargs)
+
+        if tool_name in AUDITED_TOOLS:
+            return await track_call("mfocus", tool_name, invoke(), lambda result: bool(result[1]))
+        return await invoke()
 
     def _time_tz(self):
         tz = self.fsc.maica_settings.basic.tz

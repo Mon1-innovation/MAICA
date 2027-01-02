@@ -15,6 +15,7 @@ from openai.types.responses import Response, ResponseStreamEvent
 from .connection_utils import AiConnectionManager
 from .maica_utils import *
 from .stream_buffer import StreamBuffer
+from .usage_utils import get_value, record_model_usage
 
 class ToolCall(BaseModel):
     type: str = "function_call"
@@ -51,6 +52,9 @@ class ToolCall(BaseModel):
 
 async def parse_responses_output(
     resp: Response | AsyncStream[ResponseStreamEvent],
+    *,
+    conn: AiConnectionManager | None = None,
+    request: dict | None = None,
 ) -> Tuple[
     asyncio.Task,
     AsyncIterator[str],
@@ -68,10 +72,10 @@ async def parse_responses_output(
     content_q: StreamBuffer[str] = StreamBuffer()
     tool_q: StreamBuffer[ToolCall] = StreamBuffer()
 
-    _tool_calls_ids: set[str] = set()
-
-    def get_value(item, key, default=None):
-        return item.get(key, default) if isinstance(item, dict) else getattr(item, key, default)
+    tool_calls: dict[str, ToolCall] = {}
+    stream_response = None
+    completed = False
+    text_bytes = argument_bytes = 0
 
     def handle_tool_item(item: Any):
         """Extract completed tool calls without replaying completed text."""
@@ -90,8 +94,8 @@ async def parse_responses_output(
                 }
             tool_call = ToolCall.model_validate(item)
 
-            if tool_call.call_id not in _tool_calls_ids:
-                _tool_calls_ids.add(tool_call.call_id)
+            if tool_call.call_id not in tool_calls:
+                tool_calls[tool_call.call_id] = tool_call
                 tool_q.put_nowait(tool_call)
             return
 
@@ -107,10 +111,24 @@ async def parse_responses_output(
 
     def handle_stream_event(event: ResponseStreamEvent | dict):
         """Stream text deltas, while taking tools only from completed items."""
+        nonlocal stream_response, completed, text_bytes, argument_bytes
         t = get_value(event, "type") or ""
         delta = get_value(event, "delta")
 
+        # Providers report cumulative usage. Keep just the last report.
+        response = get_value(event, "response")
+        if get_value(response, "usage") is not None:
+            stream_response = response
+        elif get_value(event, "usage") is not None:
+            stream_response = event
+        elif stream_response is None:
+            stream_response = response
+
         if isinstance(delta, str):
+            if "function_call_arguments" in t:
+                argument_bytes += len(delta.encode())
+            else:
+                text_bytes += len(delta.encode())
             if "reasoning" in t:
                 reasoning_q.put_nowait(delta)
             elif "output_text" in t or t in ("text", "output_text"):
@@ -121,7 +139,8 @@ async def parse_responses_output(
         if t == "response.output_item.done":
             handle_tool_item(get_value(event, "item"))
         elif t == "response.completed":
-            handle_tool_item(get_value(event, "response"))
+            completed = True
+            handle_tool_item(response)
         elif t in ("tool_call", "function_call", "function"):
             handle_tool_item(event)
 
@@ -159,9 +178,9 @@ async def parse_responses_output(
             handle_tool_item(item)
 
     async def runner():
+        streaming = hasattr(resp, "__aiter__")
         try:
-            # streaming
-            if hasattr(resp, "__aiter__"):
+            if streaming:
                 async for event in resp:
                     handle_stream_event(event)
             # non-streaming
@@ -175,6 +194,18 @@ async def parse_responses_output(
             await reasoning_q.put(None)
             await content_q.put(None)
             await tool_q.put(None)
+            if streaming and conn is not None:
+                # Some providers only send finished tools, others also send argument deltas.
+                finished = 0
+                if not completed:
+                    finished = sum(
+                        len(call.name.encode()) + len(orjson.dumps(call.arguments)) for call in tool_calls.values()
+                    )
+                record_model_usage(
+                    conn, stream_response,
+                    interrupted_request=None if completed else request,
+                    output_bytes=text_bytes + max(argument_bytes, finished),
+                )
 
     task = asyncio.create_task(runner())
 
@@ -186,7 +217,7 @@ async def llm_request(conn: AiConnectionManager, *args, **kwargs):
     Send request to LLM and retrieves parsed results. We expose task so it's cancellable.
     """
     resp = await conn.make_completion(*args, **kwargs)
-    task, a_reasoning, a_content, a_tool_calls = await parse_responses_output(resp)
+    task, a_reasoning, a_content, a_tool_calls = await parse_responses_output(resp, conn=conn, request=kwargs)
     try:
         yield task, a_reasoning, a_content, a_tool_calls
     finally:

@@ -20,6 +20,15 @@ If you want to read in English, use a translator.
 * LLM 输入统一使用 Responses API 格式；多模态内容块必须为 `input_text` / `input_image`，不得重新引入 Chat Completions 的 `text` / `image_url` 内容块。
 * schema 迁移全部成功后才能推进 `.initialized` 中的版本。
 
+## 用量审计
+
+`maica_utils/usage_utils.py` 提供内部读写方法。请求入口用 `async with usage_scope(user_id)` 绑定已验证的用户，子任务继承同一组计数。调用 `record_usage(source, name, **metrics)` 累加正整数，按每次记录时的服务器本地日期分组。退出时用一个短事务原子累加到 `usage_statistics`，写入失败只记警告。`await read_usage(user_id, day)` 返回以 `(source, name, metric)` 为键的已提交计数，省略日期时读取今天。没有记录的计数按零处理。
+
+* 模型以连接名和模型名区分。常规输入 `input_tokens`、缓存输入 `cached_input_tokens` 和输出 `output_tokens` 可相加。`reasoning_tokens` 已包含在输出中。生成端点只返回总数时记为 `unclassified_tokens`。
+* 缺少用量报告的响应计入 `missing_usage`。流提前终止时，缺失的输入和输出按每 3 个 UTF-8 字节约 1 个 token 估算，分别记入 `estimated_input_tokens` 和 `estimated_output_tokens`。审计表只保存计数，不保存请求或响应内容。
+* MFocus 按 `AUDITED_TOOLS` 中的工具分别统计 `success` 和 `failure`。MSpire 按 `mspire / search` 记录页面、分类和初始关键词检索。伪分类内的两次并行查询合计一次。
+* 聊天服务每小时清理一次。`MAICA_KEEP_USAGE` 表示包含今天在内的保留天数，设为 `0` 时永久保留。
+
 ## 验证
 
 ```bash

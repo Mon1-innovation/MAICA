@@ -13,6 +13,7 @@ from zhconv import convert
 from wikipediaapi import AsyncWikipedia, Namespace
 from maica.maica_utils import *
 from maica.maica_utils.article_scraping import scrape_article
+from maica.maica_utils.usage_utils import track_call
 from .censor import *
 
 # We need an explicit lifecycle hook for the persistent async client.
@@ -82,7 +83,10 @@ async def _fetch_ms_meta(
         # Both properties share the same cached extracts response.
         summary = await page.summary
         sections = await page.sections
-        return scrape_article(summary, sections, target_lang)
+        excerpt = scrape_article(summary, sections, target_lang)
+        if not excerpt or excerpt.isspace():
+            raise MaicaInternetWarning('MSpire got empty summary')
+        return excerpt
     
     async def get_category(title: str, use_search=False):
         await fsc.messenger(
@@ -118,7 +122,8 @@ async def _fetch_ms_meta(
 
     async def recur_random(title: str, remaining_depth: int, use_search=False):
         remaining_depth -= 1
-        cates, pages = await get_category(title, use_search)
+        # A pseudo-category runs two searches under a single searching status.
+        cates, pages = await track_call("mspire", "search", get_category(title, use_search), any)
 
         # Sampling
         prob_cates = len(cates) * ms_m.ctg_weight * (1 - (1 / remaining_depth) * ctg_decay_factor)
@@ -170,7 +175,7 @@ async def _fetch_ms_meta(
             result = [title]
 
         case "fuzzy_page":
-            step_1 = await fuzzy_search(title, limit=ms_m.sample)
+            step_1 = await track_call("mspire", "search", fuzzy_search(title, limit=ms_m.sample))
             result = step_1
 
         case "in_precise_category":
@@ -179,7 +184,7 @@ async def _fetch_ms_meta(
             result = recur_res
 
         case "in_fuzzy_category":
-            step_1 = await fuzzy_search(title, ns=Namespace.CATEGORY, limit=ms_m.sample)
+            step_1 = await track_call("mspire", "search", fuzzy_search(title, ns=Namespace.CATEGORY, limit=ms_m.sample))
             step_2 = choice(step_1)
             recur_res = await recur_random(step_2, 10)
             result = recur_res
@@ -198,10 +203,7 @@ async def _fetch_ms_meta(
         if tried > max_tries:
             raise MaicaInternetWarning("No proper page found by MSpire")
         
-        summary = await inspect_page(title)
-
-        if not summary or summary.isspace():
-            raise MaicaInternetWarning('MSpire got empty summary')
+        summary = await track_call("mspire", "search", inspect_page(title))
         
         title = convert(title, 'zh-cn')
 

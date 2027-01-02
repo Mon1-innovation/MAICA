@@ -9,6 +9,7 @@ from sqlalchemy import (
     Index,
     UniqueConstraint,
     JSON,
+    BigInteger,
     Boolean,
     DateTime,
     String,
@@ -64,6 +65,21 @@ class SqlAccountStatus(SqlBaseData):
         MutableDict.as_mutable(JSON),
         default=dict,
     )
+
+class SqlUsageStatistics(SqlBaseData):
+    """One additive counter per user, server day and model or tool."""
+    __tablename__ = "usage_statistics"
+    __table_args__ = (
+        Index("ix_usage_statistics_day", "day"),
+        {"mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_bin"},
+    )
+
+    user_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    day: Mapped[datetime.date] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), primary_key=True)
+    metric: Mapped[str] = mapped_column(String(32), primary_key=True)
+    amount: Mapped[int] = mapped_column(BigInteger)
 
 class SqlChatSession(SqlBaseData):
     __tablename__ = "chat_session"
