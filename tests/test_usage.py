@@ -2,7 +2,7 @@ import asyncio
 import datetime
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from quart import Quart
@@ -21,8 +21,8 @@ from maica.mtools import mspire
 
 
 @asynccontextmanager
-async def usage_database(monkeypatch):
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+async def usage_database(monkeypatch, database=":memory:"):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{database}", connect_args={"timeout": 30})
     monkeypatch.setattr(DatabaseUtils, "engine_data", engine)
     monkeypatch.setattr(DatabaseUtils, "SessionData", async_sessionmaker(engine, expire_on_commit=False))
     monkeypatch.setattr(G.A, "OPENAI_TIMEOUT", "0")
@@ -33,7 +33,10 @@ async def usage_database(monkeypatch):
         await engine.dispose()
 
 
-def test_concurrent_requests_add_counters_and_isolate_users(monkeypatch):
+def test_concurrent_requests_add_counters_and_isolate_users(monkeypatch, tmp_path):
+    warnings = Mock()
+    monkeypatch.setattr(usage_utils, "sync_messenger", warnings)
+
     async def tool():
         await asyncio.sleep(0)
         record_usage("mfocus", "search_internet", success=1)
@@ -45,8 +48,11 @@ def test_concurrent_requests_add_counters_and_isolate_users(monkeypatch):
         record_usage("mcore_conn", "model", input_tokens=100)
 
     async def scenario():
-        async with usage_database(monkeypatch):
+        # In-memory SQLite shares one connection. Returning it to the pool can
+        # roll back another session's pending write. Use independent connections.
+        async with usage_database(monkeypatch, tmp_path / "usage.db"):
             await asyncio.gather(*(request(i) for i in [7] * 8 + [8]))
+            warnings.assert_not_called()
             await migration_8.migrate()  # Re-running the migration preserves data.
             assert await read_usage(7) == {
                 ("mfocus", "search_internet", "success"): 16,
