@@ -81,15 +81,15 @@ def test_server_midnight_and_retention_including_today(monkeypatch):
         async with usage_database(monkeypatch):
             async with usage_scope(7):
                 for now in (old, yesterday, today):
-                    record_usage("mspire", "search", success=1)
+                    record_usage("mspire", "search_wiki", success=1)
 
             monkeypatch.setattr(G.A, "KEEP_USAGE", "0")
             await scheduler.rotate_usage()
-            assert await read_usage(7, old) == {("mspire", "search", "success"): 1}
+            assert await read_usage(7, old) == {("mspire", "search_wiki", "success"): 1}
             monkeypatch.setattr(G.A, "KEEP_USAGE", "2")
             await scheduler.rotate_usage()
             assert not await read_usage(7, old)
-            assert await read_usage(7, yesterday) == await read_usage(7) == {("mspire", "search", "success"): 1}
+            assert await read_usage(7, yesterday) == await read_usage(7) == {("mspire", "search_wiki", "success"): 1}
 
     asyncio.run(scenario())
 
@@ -102,7 +102,7 @@ def test_usage_write_failure_does_not_replace_the_request_error(monkeypatch):
     async def scenario():
         with pytest.raises(ValueError, match="request failed"):
             async with usage_scope(7):
-                record_usage("mspire", "search", failure=1)
+                record_usage("mspire", "search_wiki", failure=1)
                 raise ValueError("request failed")
         assert "database unavailable" in messages[0]["info"]
 
@@ -332,7 +332,7 @@ def test_mspire_counts_initial_search_category_and_page(monkeypatch, mode, succe
         async with usage_database(monkeypatch):
             async with usage_scope(7):
                 await mspire._fetch_ms_meta(fsc, Wiki(), "en", ms)
-            assert await read_usage(7) == {("mspire", "search", "success"): successes}
+            assert await read_usage(7) == {("mspire", "search_wiki", "success"): successes}
 
     asyncio.run(scenario())
 
@@ -350,6 +350,6 @@ def test_mspire_no_matches_count_as_failures(monkeypatch):
                     ms.type = mode
                     with pytest.raises(MaicaInternetWarning):
                         await mspire._fetch_ms_meta(fsc, wiki, "en", ms)
-            assert await read_usage(7) == {("mspire", "search", "failure"): 3}
+            assert await read_usage(7) == {("mspire", "search_wiki", "failure"): 3}
 
     asyncio.run(scenario())
